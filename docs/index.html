@@ -227,7 +227,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
       <li>This page uses one example match: <b>2026onwat qm27</b> (Qual 27). Red: 772, 7058, 11227. Blue: 1334, 4946, 4917.</li>
       <li>The team numbers in this match were read from the bumpers by the software and not checked by hand. The replay's About panel says so too.</li>
       <li>The robots are drawn from one kit of parts to resemble each team's kind of robot, not as exact models, in two sizes, tall and low, with the team number on all four bumpers and on a label above.</li>
-      <li>The stand-alone page has no match picker. It opens the default match in <code>data/index.json</code>, or <code>?match=&lt;id&gt;</code> for any match listed there.</li>
+      <li>The stand-alone page has no match picker. It opens the sample match, or with <code>?match=&lt;id&gt;</code> any match built by <code>build_data.py</code>.</li>
       <li>Climbing is not shown.</li>
     </ul>
   </div>
@@ -295,8 +295,6 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
         <text class="d-s" x="214" y="348">tall / low per team; both paths</text>
         <text class="d-m" x="214" y="374">field.json</text>
         <text class="d-s" x="300" y="374">footprints, zones</text>
-        <text class="d-m" x="214" y="400">index.json</text>
-        <text class="d-s" x="300" y="400">default match</text>
 
         <rect class="d-sim" x="10" y="240" width="150" height="180" rx="3"/>
         <text class="d-t" x="85" y="264" text-anchor="middle">Browser</text>
@@ -326,7 +324,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
   </div>
 
   <h3>What build_data.py and sitedata.js do</h3>
-  <p><code>build_data.py</code> uses only the Python standard library. It reads <code>frames.json</code>, <code>meta.json</code> and the project's <code>field.json</code>, and writes one compact JSON file per match. Everything in it was measured by the pipeline; the script invents nothing. The one exception is the robot type, which it infers from trench passes over all matches (see <a href="#field">robot type</a>).</p>
+  <p><code>build_data.py</code> uses only the Python standard library. It reads <code>frames.json</code>, <code>meta.json</code> and the project's <code>field.json</code>, and writes one compact JSON file per match. Everything in it was measured by the pipeline; the script invents nothing. The one exception is the robot type, which the main project infers from trench passes over all matches (see <a href="#field">robot type</a>).</p>
   <div class="tablewrap">
     <table>
       <thead><tr><th>Part</th><th>Kept as</th><th>Notes</th></tr></thead>
@@ -357,7 +355,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
       <thead><tr><th>File</th><th>Job</th><th>Imports</th><th>Exports</th><th>Size</th></tr></thead>
       <tbody>
         <tr><td>index.html</td><td class="wide">Stand-alone page shell: one empty full-window element and the bootstrap script.</td><td>js/main.js</td><td>–</td><td class="num">20 lines</td></tr>
-        <tr><td>js/main.js</td><td class="wide">Stand-alone bootstrap: reads <code>data/index.json</code>, <code>?match=</code> and the hash options, and calls <code>mount()</code> with the prebuilt files (path 1).</td><td>replay</td><td>none</td><td class="num">35 lines</td></tr>
+        <tr><td>js/main.js</td><td class="wide">Stand-alone bootstrap: reads <code>?match=</code> and the hash options, and calls <code>mount()</code> with the prebuilt files (path 1).</td><td>replay</td><td>none</td><td class="num">35 lines</td></tr>
         <tr><td>js/replay.js</td><td class="wide">The real entry point. <code>mount()</code> builds the UI in a shadow root, loads the data (either path), runs <code>decode</code>, starts the fuel simulation in a worker and takes in its parts, builds the scene, cameras, timeline, score bar, robot card, About panel, keys and full screen, runs the drawing loop, and returns a handle. <code>destroy()</code> frees all of it.</td><td>three, physics (ballAt), sim, field, look, robots, controls, sitedata, replay-css</td><td>mount</td><td class="num">~1,600 lines</td></tr>
         <tr><td>js/replay-css.js</td><td class="wide">All of the replay's styling, put inside its shadow root under <code>.r3d</code> (<code>all: initial</code>). Layout classes follow the container's size, not the window's, including a compact layout for small boxes and the one-line robot card.</td><td>none</td><td>CSS</td><td class="num">~330 lines</td></tr>
         <tr><td>js/sitedata.js</td><td class="wide">Path 2: the site's <code>frames.json</code> and <code>meta.json</code> converted in the browser exactly as <code>build_data.py</code> does. No DOM, no side effects.</td><td>sim (SLOTS)</td><td>buildFromSite</td><td class="num">~210 lines</td></tr>
@@ -371,7 +369,7 @@ footer { font-size: 0.82rem; color: var(--muted); border-top: 1px solid var(--li
         <tr><td>js/teamlooks.js</td><td class="wide">One short row per described team (67 teams): kind of scoring mechanism, lanes, hopper walls, intake and colours; and the generic type of 199 more, with their toned-down colours and the events where a robot was another type. Written by <code>build_teamlooks.py</code>.</td><td>none</td><td class="wide">TEAM_LOOKS, TEAM_TYPES, TYPE_COLOURS, EVENT_TYPES</td><td class="num">~90 lines</td></tr>
         <tr><td>js/controls.js</td><td class="wide">Own orbit camera for a z-up world, animated presets, follow. Its listeners can all be removed. When embedded, wheel zoom needs ctrl or cmd, and touch has a page-scroll mode: vertical swipes scroll the page, sideways drags turn, two fingers pinch, pan or tilt. <code>goTo()</code> takes an optional lens angle and animates it with the move; <code>easeFollow()</code> eases the followed target over a jump.</td><td>three</td><td>OrbitCam</td><td class="num">~190 lines</td></tr>
         <tr><td>js/three.js</td><td>The only place three.js is loaded (r170, pinned, from a CDN).</td><td>three.js r170</td><td>everything from three</td><td class="num">4 lines</td></tr>
-        <tr><td>build_data.py</td><td class="wide">Offline: site files to replay files; robot types over all matches; <code>--check</code> sanity report.</td><td>Python standard library</td><td>–</td><td class="num">~350 lines</td></tr>
+        <tr><td>build_data.py</td><td class="wide">Offline: site files to replay files; <code>--fetch</code> downloads a match from the site first; <code>--check</code> sanity report.</td><td>Python standard library</td><td>–</td><td class="num">~330 lines</td></tr>
         <tr><td>build_teamlooks.py</td><td class="wide">Offline: writes <code>js/teamlooks.js</code> from the project's robot descriptions, <code>team_types_seen.json</code> (types read from photos) and <code>team_types_pipeline.json</code> (types read from match video), and decides which reading counts.</td><td>Python standard library</td><td>–</td><td class="num">~220 lines</td></tr>
         <tr><td>embed-test/index.html</td><td class="wide">A deliberately hostile host page for testing the embed. It has aggressive global styles, external controls and a site mode with a fake player and the host clock. Site mode hides the team chips, camera menu and labels button until full screen, and a page-side camera menu and labels checkbox are kept in step through the callbacks. It also has extra stages (among them 345 x 194, 690 x 388, 345 x 280, 390 x 844, 844 x 390 and 1280 x 720), a match menu, <code>t=</code> and <code>cam=</code> URL parameters, a tall scrolling page, mount and destroy cycles, two instances, a forced full-screen fallback, a driver-station sight check (<code>run=sight</code>), a check of when fuel comes and pictures are drawn (<code>run=drawing</code>) and a 126-check self-test.</td><td>js/replay.js</td><td>–</td><td class="num">~860 lines</td></tr>
       </tbody>
@@ -771,7 +769,7 @@ if (dd &gt;= -45 &amp;&amp; dd &lt;= 75) { best = a; break; }</pre>
         <tr><td class="code">look</td><td class="code">#look=8,4,0,15,1.57,0.9</td><td>exact free camera (usual lens): target x, y, z, distance, azimuth, polar angle</td></tr>
         <tr><td class="code">perf</td><td class="code">#perf=1</td><td>log the simulation time, the pictures drawn and frame timings to the console</td></tr>
         <tr><td class="code">fsfb</td><td class="code">#fsfb=1</td><td>force the fill-the-window full screen instead of the browser's own (for testing)</td></tr>
-        <tr><td class="code">?match</td><td class="code">?match=2026onwat_qm27</td><td>query string, not hash: open any match listed in <code>data/index.json</code></td></tr>
+        <tr><td class="code">?match</td><td class="code">?match=2026onwat_qm27</td><td>query string, not hash: open any match built by <code>build_data.py</code></td></tr>
       </tbody>
     </table>
   </div>
@@ -965,8 +963,8 @@ player.on("pause", () =&gt; replay.pause());</pre>
   <ul>
     <li>Static files only: no server code, no database. Any static host works.</li>
     <li>three.js r170 is imported, pinned, from a CDN in exactly one file, <code>js/three.js</code>. The site loads it from there and allows that one file in its content security policy. Nothing else is fetched from outside.</li>
-    <li>The site uses path 2: the match page mounts the replay with its own <code>frames.json</code> and <code>meta.json</code> and the site's <code>field.json</code>. That avoids a second copy of every match, about 250 kB each. <code>team_types.json</code> stays one season file built offline by <code>build_data.py</code>.</li>
-    <li>The stand-alone page still uses path 1, the prebuilt files from <code>build_data.py</code> (about 250 kB each, 49 kB gzipped), with <code>index.json</code> listing label, event and teams for every built match.</li>
+    <li>The site uses path 2: the match page mounts the replay with its own <code>frames.json</code> and <code>meta.json</code> and the site's <code>field.json</code>. That avoids a second copy of every match, about 250 kB each. <code>team_types.json</code> stays one season file, built offline by the main project (<code>robot_sizes.py</code>).</li>
+    <li>The stand-alone page still uses path 1, the prebuilt files from <code>build_data.py</code> (about 250 kB each, 49 kB gzipped); <code>?match=</code> picks one that was built.</li>
     <li>The host page's requirements are listed under <a href="#embedding">Embedding</a>.</li>
   </ul>
 </section>
@@ -994,6 +992,7 @@ player.on("pause", () =&gt; replay.pause());</pre>
 </section>
 
 <footer>
+  <p>The code: <a href="https://github.com/jonathannorris/frc-match-3d-replay">github.com/jonathannorris/frc-match-3d-replay</a>, its own repository since 29 December 2026.</p>
   <p>Written from the replay's source files: <code>build_data.py</code>, <code>js/replay.js</code>, <code>js/replay-css.js</code>, <code>js/sitedata.js</code>, <code>js/sim.js</code>, <code>js/sim-worker.js</code>, <code>js/physics.js</code>, <code>js/field.js</code>, <code>js/look.js</code>, <code>js/robots.js</code>, <code>js/teamlooks.js</code>, <code>js/people.js</code>, <code>js/controls.js</code>, <code>js/main.js</code>, <code>js/three.js</code>, <code>index.html</code>, <code>embed-test/index.html</code>, and the built data for qm27. December 2026.</p>
   <p>Team numbers in qm27 were read from the bumpers by the software and not checked by hand.</p>
 </footer>

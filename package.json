@@ -1,0 +1,11 @@
+{
+  "name": "frc-match-3d-replay",
+  "private": true,
+  "description": "A 3D replay of FRC 2026 REBUILT matches, in the browser",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "start": "python3 -m http.server 8790 --bind 127.0.0.1",
+    "test": "node --test tests/"
+  }
+}

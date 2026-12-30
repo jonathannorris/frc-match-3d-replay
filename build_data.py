@@ -1,22 +1,16 @@
 #!/usr/bin/env python3
-"""Build the compact replay file for the 3D match replay (experiments/replay3d) from a match's site files.
+"""Build the compact replay file of a match, for the stand-alone page (index.html), from the match's site files.
 
-    python3 experiments/replay3d/build_data.py 2026onwat_qm27            # one match
-    python3 experiments/replay3d/build_data.py 2026onwat_qm27 2026onwel_qm24 --check
-    python3 experiments/replay3d/build_data.py --all                      # every match in data/dashboard
-    python3 experiments/replay3d/build_data.py --team-types            # rescan robot types (2 min for 4,375 matches)
+    python3 build_data.py --fetch 2026onwat_qm5           # download a match from frcscout.app, then build it
+    python3 build_data.py 2026onwat_qm5 --check           # build one that is already in data/site
+    python3 build_data.py 2026onwat_qm27 --site data/sample    # the sample match
+    python3 build_data.py --site ../frc-vision-scout/data/dashboard --all     # every match of your own export
 
-Reads (read-only):  data/dashboard/<match>/frames.json, meta.json and data/dashboard/field.json
-Writes:             experiments/replay3d/data/<match>.json, data/field.json, data/index.json,
-                    data/team_types.json (with --team-types, or when it is missing)
+Reads:   <site>/<match>/frames.json, meta.json, <site>/field.json and <site>/replay3d/team_types.json (default <site>: data/site)
+Writes:  data/<match>.json, data/field.json; with --fetch also the files above in data/site
 
-Robot type (tall / low), inferred per team over all its matches on the site (see team_types()): a "trench pass" is
-a stretch of the measured track that enters a TRENCH footprint from one side (alliance side or neutral side), stays
-in the lane under the arm (robot centre within LANE_M of the guardrail) and leaves on the other side, with at least
-DET_MIN of the frames around it detected rather than coasted (a coasted track is a straight line and can cut through
-anything). A team is "low" (fits under the 22.25 in arm) when it has such passes in at least LOW_MIN_MATCHES matches
-and in at least LOW_MIN_SHARE of its tracked matches; otherwise "tall". On 28 Dec 2026 (1,470
-teams) only 7 low teams were under 20% of matches, and 263 of 292 tall teams had no pass; a tall team's occasional pass is most likely a tracking error or a wrong team label and is only counted.
+Which robots are low enough for the trench (team_types.json) is worked out by the main project over all matches
+(frc-vision-scout, src/frc_vision_scout/robot_sizes.py). A team that is not in the file is drawn tall.
 
 Standard library only. Positions stay in field metres (WPILib blue-origin frame, see field_geometry.py),
 written as centimetre integers; the per-frame robot tracks are delta-encoded.
@@ -30,6 +24,7 @@ What goes in (all measured by the pipeline, nothing invented here):
              launch and landing point, confidence. Flights the pipeline calls hub exits or flagged as
              "robots disabled" are left out (they are not launches).
   overlay    the broadcast score bar as change points (clock, phase, shift, scores, fuel counters, hub arrows)
+  headings   per robot, where the export has them: measured headings on their own frame grid
   fuel       per robot running fuel estimate [frame, est, low, high] as change points
 """
 from __future__ import annotations
@@ -37,22 +32,22 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import sys
+import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-PROJECT = HERE.parent.parent
-SRC = PROJECT / "data" / "dashboard"
 OUT = HERE / "data"
+SRC = OUT / "site"        # --site sets another folder
+SITE = "https://frcscout.app/data/"
+MATCH = re.compile(r"\d{4}[a-z0-9]+_[a-z0-9]+")
 SLOTS = ["R1", "R2", "R3", "B1", "B2", "B3"]
 OVERLAY_KEYS = ["timer_s", "phase", "shift_num", "shift_timer_s", "red_score", "blue_score", "red_fuel",
                 "blue_fuel", "red_fuel_target", "blue_fuel_target", "red_arrow", "blue_arrow"]
 TGT = {"own_hub": "h", "pass": "p", "unknown": "u"}
 LANE_M = 1.40            # robot centre within this of the guardrail = under the arm (arm span 50.34 in = 1.28 m)
 DET_MIN = 0.6            # share of detected frames in the crossing +-5 frames
-LOW_MIN_MATCHES = 2
-LOW_MIN_SHARE = 0.10
-TYPES_FILE = OUT / "team_types.json"
 
 
 def red_on_right(frames: dict, meta: dict) -> bool:
@@ -102,48 +97,15 @@ def trench_passes(field: dict, x: list, y: list, st: str, a: int, b: int) -> lis
     return out
 
 
-def team_types() -> dict:
-    """Scan every match on the site and classify each team as tall or low from its measured trench passes."""
-    field = json.loads((SRC / "field.json").read_text())
-    per: dict = {}
-    for d in sorted(SRC.iterdir()):
-        if not (d / "frames.json").exists():
-            continue
-        fr = json.loads((d / "frames.json").read_text())
-        me = json.loads((d / "meta.json").read_text())
-        f0 = fr["tracks_f0"]
-        ev = me.get("events") or {}
-        for s, r in (me.get("robots") or {}).items():
-            team, t = r.get("team"), fr["tracks"].get(s)
-            if not team or not t or r.get("absent"):   # absent: the team did not play this match, not a tracked match
-                continue
-            n = len(t["x"])
-            a = max(1, (ev.get("match_start") or f0) - f0)
-            b = min(n - 1, (ev.get("match_end") or (f0 + n)) - f0 + 1)
-            xs = [v if v is not None else -99.0 for v in t["x"]]
-            ys = [v if v is not None else -99.0 for v in t["y"]]
-            p = trench_passes(field, xs, ys, t["status"], a, b)
-            q = per.setdefault(str(team), {"matches": 0, "matches_with_pass": 0, "passes": 0, "pass_matches": []})
-            q["matches"] += 1
-            q["passes"] += len(p)
-            if p:
-                q["matches_with_pass"] += 1
-                q["pass_matches"].append(d.name)
-    teams = {}
-    for team, q in sorted(per.items(), key=lambda kv: int(kv[0]) if kv[0].isdigit() else 0):
-        low = q["matches_with_pass"] >= LOW_MIN_MATCHES and q["matches_with_pass"] >= LOW_MIN_SHARE * q["matches"]
-        teams[team] = {"type": "low" if low else "tall", "passes": q["passes"], "matches_with_pass": q["matches_with_pass"],
-                       "matches": q["matches"]}
-        if not low and q["passes"]:
-            teams[team]["passes_in"] = q["pass_matches"]
-    out = {"rule": (f"low = measured trench passes (enter one side, leave the other, centre within {LANE_M} m of the "
-                    f"guardrail, >= {int(DET_MIN * 100)}% detected frames) in >= {LOW_MIN_MATCHES} matches and >= "
-                    f"{int(LOW_MIN_SHARE * 100)}% of the team's tracked matches; otherwise tall"),
-           "low": sum(1 for v in teams.values() if v["type"] == "low"), "tall": sum(1 for v in teams.values() if v["type"] == "tall"),
-           "tall_passes": sum(v["passes"] for v in teams.values() if v["type"] == "tall"),
-           "low_passes": sum(v["passes"] for v in teams.values() if v["type"] == "low"),
-           "teams": teams}
-    return out
+def fetch(match: str) -> None:
+    """The match's two files, the field and the robot sizes from the public site into SRC."""
+    for name in (f"{match}/frames.json", f"{match}/meta.json", "field.json", "replay3d/team_types.json"):
+        ask = urllib.request.Request(SITE + name, headers={"User-Agent": "frc-match-3d-replay"})
+        with urllib.request.urlopen(ask, timeout=120) as answer:
+            body = answer.read()
+        (SRC / name).parent.mkdir(parents=True, exist_ok=True)
+        (SRC / name).write_bytes(body)
+        print(f"{SRC / name}: {len(body) / 1024:.0f} kB")
 
 
 def runs(s: str, ch: str, offset: int = 0) -> list[list[int]]:
@@ -202,6 +164,9 @@ def build(match: str, types: dict | None = None) -> dict:
     # replay shows the match's final values from that last frame on. Only added when the site has it (as sitedata.js)
     if me.get("match_window"):
         out["match_window"] = me["match_window"]
+    # measured headings (frames.json headings), as they are; only added when the export has them (as sitedata.js)
+    if fr.get("headings"):
+        out["headings"] = fr["headings"]
     # the side the video is filmed from (only written when red is on the right)
     if red_on_right(fr, me):
         out["red_right"] = True
@@ -325,43 +290,41 @@ def check(m: dict) -> list[str]:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("matches", nargs="*")
-    ap.add_argument("--all", action="store_true", help="every match folder in data/dashboard")
+    global SRC
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("matches", nargs="*", help="Blue Alliance match keys, e.g. 2026onwat_qm27")
+    ap.add_argument("--fetch", action="store_true", help="download the named matches from frcscout.app first")
+    ap.add_argument("--all", action="store_true", help="every match folder in the site folder")
     ap.add_argument("--check", action="store_true", help="print data-path sanity checks")
+    ap.add_argument("--site", type=Path, default=SRC, help="folder with the site's match files (default: data/site)")
     ap.add_argument("--out", type=Path, default=OUT, help="output folder (default: data/ next to this script)")
-    ap.add_argument("--team-types", action="store_true", help="rescan all matches for tall / low robots first")
     a = ap.parse_args()
     out_dir = a.out
+    if a.fetch and a.site != SRC:
+        ap.error("--fetch writes to data/site only; leave --site out")
+    SRC = a.site
+    bad = [m for m in a.matches if not MATCH.fullmatch(m)]
+    if bad:
+        ap.error(f"not a match key: {', '.join(bad)}")
+    for m in a.matches if a.fetch else []:
+        fetch(m)
     matches = sorted(p.name for p in SRC.iterdir() if (p / "frames.json").exists()) if a.all else a.matches
-    if not matches and not a.team_types:
+    if not matches:
         ap.error("name a match (e.g. 2026onwat_qm27) or use --all")
     out_dir.mkdir(parents=True, exist_ok=True)
-    types_path = out_dir / "team_types.json"
-    if a.team_types or not types_path.exists():
-        types = team_types()
-        types_path.write_text(json.dumps(types, separators=(",", ":")))
-        print(f"{types_path}: {types['low']} low, {types['tall']} tall teams; trench passes by low teams "
-              f"{types['low_passes']}, by tall teams {types['tall_passes']}")
-    types = json.loads(types_path.read_text())
+    types_path = SRC / "replay3d" / "team_types.json"
+    types = json.loads(types_path.read_text()) if types_path.exists() else {}
     fld = json.loads((SRC / "field.json").read_text())
     fld.pop("style", None)
     (out_dir / "field.json").write_text(json.dumps(fld, separators=(",", ":")))
-    idx_path = out_dir / "index.json"
-    idx = json.loads(idx_path.read_text()) if idx_path.exists() else {"default": None, "matches": {}}
     for mid in matches:
         m = build(mid, types)
         p = out_dir / f"{mid}.json"
         p.write_text(json.dumps(m, separators=(",", ":")))
-        idx["matches"][mid] = {"label": m["label"], "event": m["event"],
-                               "red": [m["robots"][s]["team"] for s in SLOTS[:3]],
-                               "blue": [m["robots"][s]["team"] for s in SLOTS[3:]]}
-        idx["default"] = idx["default"] or mid
         print(f"{p}: {p.stat().st_size / 1024:.0f} kB, {len(m['launches']['rows'])} launches")
         if a.check:
             for line in check(m):
                 print("  " + line)
-    idx_path.write_text(json.dumps(idx, separators=(",", ":"), sort_keys=True))
     return 0
 
 

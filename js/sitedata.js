@@ -1,8 +1,8 @@
 // The compact replay file built in the browser from the site's own per-match files (frames.json + meta.json), so the
 // site does not need a second copy of every match. A line-for-line port of build_data.py build() (same fields, same
 // rounding: Python's round() rounds halves to even), so both inputs give the same object and the same simulation.
-// Not ported back (yet): the did-not-play slot (meta.robots[slot].absent), the slot with no x value at all and the
-// measured headings, see buildFromSite below; build_data.py does not know them.
+// Not ported back (yet): the did-not-play slot (meta.robots[slot].absent) and the slot with no x value at all, see
+// buildFromSite below.
 // No DOM, no side effects: safe to import anywhere.
 import { SLOTS } from "./sim.js";
 

@@ -1,8 +1,9 @@
 """Write js/teamlooks.js: what each team's robot looks like in the 3D replay, one short row per team.
 
-    python3 experiments/replay3d/build_teamlooks.py
+    python3 build_teamlooks.py                               # the main project's folder is ../frc-vision-scout or ../frc-match-tracker
+    FRC_VISION_SCOUT=<folder> python3 build_teamlooks.py     # or anywhere else
 
-Reads the robot descriptions of the Blender work (experiments/synthetic/robot_profiles*.json: written by Claude from
+Reads the robot descriptions of the Blender work in the main project, frc-vision-scout (experiments/synthetic/robot_profiles*.json: written by Claude from
 match video, one file per event) and keeps only what the replay's kit of parts (js/robots.js) can draw: the kind of
 shooter, the hopper's walls, the intake's kind and the main colours. No evidence, no notes, no pictures. A team
 described at several events gets its latest event's description (ORDER below).
@@ -28,11 +29,17 @@ from __future__ import annotations
 import ast
 import colorsys
 import json
+import os
 import re
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-SYN = HERE.parent / "synthetic"
+PLACES = [Path(os.environ["FRC_VISION_SCOUT"])] if os.environ.get("FRC_VISION_SCOUT") else \
+    [HERE.parent / "frc-vision-scout", HERE.parent / "frc-match-tracker"]
+MAIN = next((p for p in PLACES if p.is_dir()), None)
+if MAIN is None:
+    raise SystemExit("the main project (frc-vision-scout) was not found: set FRC_VISION_SCOUT to its folder")
+SYN = MAIN / "experiments" / "synthetic"
 # season order, earliest first (district events, the provincials' fields and finals, Houston): a later file wins
 ORDER = ["2026onwel", "2026onnob", "2026onosh", "2026onbar", "2026ontor", "2026onham", "2026onwin", "2026onwat",
          "2026oncmp1", "", "2026oncmp", "2026dal", "2026cmptx"]

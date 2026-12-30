@@ -5,8 +5,8 @@
 <title>replay3d embed test (hostile host page)</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- A deliberately hostile host page for the embeddable replay: global element, *, box-sizing, font, line-height,
-     button and select rules; a fixed-size container in a tall scrolling page; external transport controls. Served from
-     the project root by a local test server, so the site's own per-match files are read from /data/dashboard/.
+     button and select rules; a fixed-size container in a tall scrolling page; external transport controls. Serve the
+     repository's root folder; the site's own per-match files are read from ../data/site/ (build_data.py --fetch gets more).
      "Site mode" mimics the site's match page: host clock, our score bar, timeline, chips, camera menu and labels button only
      in full screen (a page-side camera menu and labels checkbox above the stage, kept in step by onCamera / onLabels), keyboard
      none, a fake video player that calls seek() every animation frame and answers the replay's requests.
@@ -96,10 +96,10 @@ let replay = null, replay2 = null;
 const q = new URLSearchParams(location.search);
 // dir=: another folder of per-match site files on this server (a path from the server's root; for test data that is
 // not installed on the site). A match found there (its meta.json answers) is read from it; every other match, and
-// the field file, from /data/dashboard as always
+// the field file, from ../data/site as always
 const DIR = /^\/[\w\-./]+$/.test(q.get("dir") || "") && !(q.get("dir") || "").includes("..") ? q.get("dir").replace(/\/+$/, "") : null;
 const inDir = new Set();
-const siteOf = (id) => (inDir.has(id) ? DIR : "/data/dashboard");
+const siteOf = (id) => (inDir.has(id) ? DIR : "../data/site");
 if (DIR) {
   const ids = new Set(document.documentElement.innerHTML.match(/2026[a-z0-9]+_[a-z0-9]+/g) || []);
   const m0 = (q.get("match") || "").split(":").pop(); if (m0) ids.add(m0);
@@ -153,7 +153,7 @@ function options(extra = {}) {
   const [kind, id] = $("match").value.split(":");
   const hide = $("hostUi").checked;
   const o = {
-    matchId: id, field: "/data/dashboard/field.json", teamTypes: "../data/team_types.json", autoplay: false, time: player.t,
+    matchId: id, field: "../data/site/field.json", teamTypes: "../data/site/replay3d/team_types.json", autoplay: false, time: player.t,
     ...(q.get("cam") ? { camera: q.get("cam") } : {}),
     followSelected: !q.get("run"),            // the tests choose their cameras themselves, but for followSuite()
     ui: { scoreBar: !hide, timeline: !hide }, fullscreenFallback: $("fsfb").checked,
@@ -924,7 +924,7 @@ async function pictureSuite() {
   const ht = stage.style.height, mh = stage.style.minHeight; stage.style.minHeight = "0"; stage.style.height = "150px"; await sleep(250);
   check("ui none: no minimum height", box.clientHeight === 150, `${box.clientHeight} px in a box of 150`);
   stage.style.height = ht; stage.style.minHeight = mh;
-  h = await fresh({ ui: "none", field: "/data/dashboard/no-such-file.json" }); await frames(2);
+  h = await fresh({ ui: "none", field: "../data/site/no-such-file.json" }); await frames(2);
   const sh = shadowOf(h);
   check("ui none: a match that fails to load shows no text, the status says why", h.status.level === "none" && !!h.status.reason && !sh.querySelector(".loading").getClientRects().length, h.status.reason);
   $("siteMode").checked = keepSite;

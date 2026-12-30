@@ -1,0 +1,8 @@
+.DS_Store
+__pycache__/
+node_modules/
+# match data: only the sample match is kept here (build_data.py --fetch gets others)
+/data/*
+!/data/field.json
+!/data/2026onwat_qm27.json
+!/data/sample/

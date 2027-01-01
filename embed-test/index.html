@@ -749,12 +749,13 @@ async function notSeenSuite() {
   let fr, me;
   try { [fr, me] = await Promise.all([get(`${siteOf(id)}/${id}/frames.json`), get(`${siteOf(id)}/${id}/meta.json`)]); }
   catch (e) { check(`not seen: the site files of ${id} load`, false, e.message); return; }
-  const mountIt = async (ui) => {
+  const mountIt = async (ui, more) => {
     doDestroy();
     const o = options();
     delete o.data;
     Object.assign(o, { matchId: id, siteData: { frames: fr, meta: me } });
     if (ui) o.ui = { ...o.ui, ...ui };
+    Object.assign(o, more);
     const h = replay = await mount($("stage"), o);
     await sleep(300); await frames(3);
     return h;
@@ -787,14 +788,29 @@ async function notSeenSuite() {
   if (!A) { check(`not seen (qm96, ${files}): a run of estimated frames of 100 or more is found to test`, false, "none found"); return; }
   const fa = A.a + f0, fA = fa + 65, fB = fa + 95, want = `not seen ${((65 + 1) / fps).toFixed(1)} s`;
   log(`not seen (qm96, ${files}): testing ${A.s} in its gap of frames ${fa} to ${A.b + f0 - 1} at frame ${fA}` + (G ? `; ${G.s} in a ${G.len}-frame gap at frame ${G.i + f0}` : "") + (V ? `; ${V.s} seen in an alliance camera at frame ${V.i + f0}, ${V.i - V.a + 1} frames into a run of status "c" (frames ${V.a + f0} to ${V.b + f0 - 1})` : ""));
-  let h = await mountIt({ scoreBar: true });
-  const R = shadowOf(h);
+  // without estimated paths: held where it was last seen
+  let h = await mountIt({ scoreBar: true }, { gapPaths: false });
   await seekFrame(h, fa - 1); const last = h.debugSeen()[A.s];
   await seekFrame(h, fB); const rB = h.debugSeen()[A.s];
+  await seekFrame(h, fA); const held = h.debugSeen()[A.s];
+  // with them (the default): any robot's gap that has a path; no step larger than a robot drives, on to where it is seen again
+  h = await mountIt({ scoreBar: true });
+  const R = shadowOf(h);
+  let way = null;
+  for (const s of SL) for (const [a, b] of runs[s]) {
+    if (way || b - a <= lim || b - a > 6 * fps || a - 1 < lo || b > hi) continue;
+    await seekFrame(h, a + f0 + 5);
+    if (!h.debugSeen()[s].path) continue;
+    let most = 0, k = null, ghost = true;
+    for (let i = a - 1; i <= b; i += 3) { await seekFrame(h, i + f0); const d = h.debugSeen()[s]; if (k) most = Math.max(most, Math.hypot(d.x - k.x, d.y - k.y) * fps / 3); if (i >= a && i < b && !d.notSeen) ghost = false; k = d; }
+    way = { s, a, b, most, ghost };
+  }
+  if (way) check(`not seen (qm96, frames ${way.a + f0} to ${way.b + f0}): ${way.s} moves on its estimated path without a jump, a ghost all the way`, way.most < 4.2 && way.ghost, `fastest ${way.most.toFixed(2)} m/s`);
+  else log("not seen (qm96): no gap with an estimated path found; that check is skipped");
   await seekFrame(h, fA); const ds = h.debugSeen();
   check(`not seen (qm96, frame ${fA}): ${A.s} reads not seen, for over 1 s`, ds[A.s].notSeen === true && ds[A.s].forS > 1, fmt(ds[A.s]));
-  check(`not seen (qm96): ${A.s} drawn at the same spot at frames ${fA} and ${fB} (inside its gap, a second apart), where it was last seen (frame ${fa - 1})`,
-    rB.notSeen === true && last.notSeen === false && same(ds[A.s], rB) && same(ds[A.s], last), `${fa - 1}: ${fmt(last)}; ${fA}: ${fmt(ds[A.s])}; ${fB}: ${fmt(rB)}`);
+  check(`not seen (qm96, gapPaths false): ${A.s} drawn at the same spot at frames ${fA} and ${fB} (inside its gap, a second apart), where it was last seen (frame ${fa - 1})`,
+    rB.notSeen === true && last.notSeen === false && same(held, rB) && same(held, last), `${fa - 1}: ${fmt(last)}; ${fA}: ${fmt(held)}; ${fB}: ${fmt(rB)}`);
   const D1 = SL.find((s) => s !== A.s && srcOf(s)[fA - f0] === "d");
   if (D1) check(`not seen (qm96, frame ${fA}): ${D1}, detected there, reads seen`, ds[D1].notSeen === false && ds[D1].forS === 0 && ds[D1].est === false && ds[D1].view === false, fmt(ds[D1]));
   else log(`not seen (qm96, frame ${fA}): no other robot is detected in the field view there; that check is skipped`);

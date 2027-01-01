@@ -11,8 +11,8 @@
 // Robots not seen (the same rule as the site's 2D map; sim.js markNotSeen): a robot is NOT SEEN for the whole of an
 // unbroken run of estimated (coasted, status "c") frames longer than round(1.0 * fps) frames (a frame seen only in an
 // alliance camera, pos_state "v", is a seen frame and breaks the run; sitedata.js); a shorter run stays
-// "estimated" (a faded robot on the coasted estimate) as before. By default a ghost waits where it was last seen.
-// With gapPaths it may move along an estimated path. It stays faint, with its label and selection ring; no carried fuel, flywheel glow,
+// "estimated" (a faded robot on the coasted estimate) as before. It moves along
+// an estimated path (gappath.js) to where it is seen again, or waits where it was last seen when there is none. It stays faint, with its label and selection ring; no carried fuel, flywheel glow,
 // roller spin or launch flash are drawn on it, and the simulation leaves it out of everything that needs its position
 // (pick-ups, chute feeds, unseen shots, ball physics, contacts). Its detected launches start at their own measured
 // launch point. The card reads "not seen 3.2 s" (seconds since it was last detected) and no speed.
@@ -152,7 +152,7 @@ const TEMPLATE = `
     <p class="aboutSum"><b>Measured:</b> where robots drive and when they score or pass<span class="aboutHead" hidden>, and which way they face where seen well</span>. <b>Inferred:</b> <span class="aboutNoHead">which way they face and </span>what kind of robot they are. <b>Simulated:</b> the fuel.</p>
     <h3>Measured from the video</h3>
     <ul>
-      <li><b>Robots.</b> Faded: position estimated. Ghost in a dashed outline: not seen for over a second<span class="aboutGhost">, waiting where it was last seen</span>.</li>
+      <li><b>Robots.</b> Faded: position estimated. Ghost in a dashed outline: not seen for over a second<span class="aboutGhost">, moving on an estimated path, or waiting where it was last seen</span>.</li>
       <li><b>Scoring attempts and passes.</b> Who, when, and where the fuel came down. The software does not see every one.</li>
       <li><b>Score bar.</b> Clock, scores and fuel counts.</li>
       <li><b>White rings.</b> Two robots bumping into each other.</li>
@@ -255,8 +255,8 @@ const TEMPLATE = `
  *   onLabels(on)        the labels (#) button was toggled inside the replay (true | false); not called for setLabels()
  *   onRequestPlay(), onRequestPause(), onRequestSeek(sec), onRequestRate(x)   "host" clock only, see clock
  *   fullscreenFallback  true forces the fill-the-window full screen even where element full screen exists (testing)
- *   gapPaths      true to draw the ghost moving along an estimated path while a robot is not seen for over 1 s
- *                 and up to 10 s, with a known name at both ends. Drawing only, default false
+ *   gapPaths      false to let the ghost of a robot not seen wait where it was last seen. By default it moves along an
+ *                 estimated path while not seen for over 1 s and up to 10 s, with a known name at both ends. Drawing only
  *   standalone    true on our own page: safe-area insets always on, document title set
  *   perf          true logs simulation time, pictures drawn and frame-time stats to the console
  *   signal        AbortSignal: aborting while loading cleans up and rejects with an AbortError
@@ -363,7 +363,7 @@ export async function mount(rootEl, opts = {}) {
   shadow.append(style, app);
   const $ = (cls) => app.querySelector("." + cls);
   if (opts.standalone) app.classList.add("sa");
-  if (opts.gapPaths) $("aboutGhost").textContent = ". The ghost follows an estimated path where one is available";
+  if (opts.gapPaths === false) $("aboutGhost").textContent = ", waiting where it was last seen";
   if (bare) $("view").removeAttribute("tabindex");
   app.classList.toggle("bare", bare);
   const ui = bare ? { scoreBar: false, timeline: false, chips: false, camera: false, labels: false }
@@ -734,7 +734,7 @@ export async function mount(rootEl, opts = {}) {
   // fine: rounder parts and more small ones; left out in a phone-size view, where they are not seen
   const fine = Math.min(rect0.width || 800, rect0.height || 600) >= 340, netMap = netTexture();
   const robots = {}, motion = {}, path = {};
-  const gaps = opts.gapPaths ? markPaths(D) : null;
+  let gaps = opts.gapPaths === false ? null : markPaths(D);
   for (const s of SLOTS) {
     const r = D.robots[s];
     robots[s] = buildRobot(s, r.team, r.alliance, r.type, { fine, netMap, event: D.eventKey });
@@ -1664,6 +1664,7 @@ export async function mount(rootEl, opts = {}) {
   onPart = (part) => {             // more balls have come (null: none will, the simulation failed)
     // the part can have turned robots: draw them on the headings as they are now
     if (part) for (const s of SLOTS) path[s].h = drawnHeading(D.tracks[s]);
+    if (part && gaps) gaps = markPaths(D);               // they start and end on those headings
     if (part && part.first) hubTimes(sim.S.hubFlash);
     if (!part || part.last) aboutStats();
     if (PERF && part && part.last) console.log(`[perf] simulate ${part.last.ms.toFixed(0)} ms, ball keyframes ${sim.S.mem.keyframes} (${(sim.S.mem.bytes / 1e6).toFixed(2)} MB)`);

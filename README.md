@@ -48,9 +48,11 @@ replay.select("R2");        // follow a robot
 It lives in its own shadow root, so the page's styles do not reach it. It can keep its own time or follow a video player
 (`clock: "host"`). All options and calls are described above `mount()` in [`js/replay.js`](js/replay.js).
 
-Try `gapPaths: true` in `mount()` or `#paths=1` on the stand-alone page (off by default). When a robot goes unseen for
-more than 1 s and up to 10 s, its dashed ghost follows an estimated path if its name is known at both ends and a route
-is clear. The card still says “not seen” and the fuel simulation stays the same.
+When a robot is not seen for more than 1 s and up to 10 s, its faint dashed ghost moves along an estimated path to where it
+is seen again: through the trench (low robots) or over the bump, clear of hubs, towers, posts and walls, and no faster than
+robots drive and turn. Without a known name at both ends or a clear way it waits where it was last seen. This is drawing
+only: the card still says “not seen”, and the fuel simulation stays the same. `gapPaths: false` in `mount()` or `#paths=0`
+on the stand-alone page turns it off.
 
 ## What is measured, and what is not
 
@@ -69,7 +71,7 @@ Team numbers and robot looks were read by software and by Claude, an AI model, n
 
 | Path | |
 |---|---|
-| `js/` | the replay: `replay.js` (the component), `sitedata.js` (reads the site's match files), `sim.js` and `physics.js` (the fuel, in the worker `sim-worker.js`), `field.js`, `robots.js`, `people.js`, `look.js` (the drawing), `controls.js` (the camera), `teamlooks.js` (written by `build_teamlooks.py`), `three.js` (the one outside file), `main.js` (the stand-alone page only) |
+| `js/` | the replay: `replay.js` (the component), `sitedata.js` (reads the site's match files), `sim.js` and `physics.js` (the fuel, in the worker `sim-worker.js`), `gappath.js` (estimated paths of robots not seen), `field.js`, `robots.js`, `people.js`, `look.js` (the drawing), `controls.js` (the camera), `teamlooks.js` (written by `build_teamlooks.py`), `three.js` (the one outside file), `main.js` (the stand-alone page only) |
 | `index.html` | the replay alone on a page |
 | `embed-test/` | a page with hostile styles that tests the replay inside another site |
 | `build_data.py` | packs a match into one small file for `index.html`; `--fetch` downloads it first |

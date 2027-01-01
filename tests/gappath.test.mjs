@@ -3,11 +3,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { decode, makeGeo, poseAt, simulateInParts } from "../js/sim.js";
-import { drawnAt, markPaths, path } from "../js/gappath.js";
+import { drawnAt, markPaths, path, planRotation } from "../js/gappath.js";
 
 const read = (f) => JSON.parse(fs.readFileSync(new URL(f, import.meta.url), "utf8"));
 const match = read("../data/2026onwat_qm27.json"), field = read("../data/sample/field.json"), geo = makeGeo(field);
-const gaps = read("gappath.json");
+const { samples: gaps, cases, rotation } = read("gappath.json");
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-8, `${a} vs ${b}`);
 
 // Hide a stretch that was seen, including in the replay's held positions.
@@ -16,16 +16,17 @@ function hide(s, i, n) {
   return decode({ ...match, tracks: { ...match.tracks, [s]: { ...t, est: [...t.est, [a, a + n]] } } }, geo);
 }
 
-test("sample: 24 hidden stretches agree to 1 mm at every frame, including nine detours", () => {
+test("sample: 24 hidden stretches agree to 1 mm at every frame, including detours", () => {
   // Computed separately in Python on the sample at replay precision. Slot, first hidden track index, then
   // x,y pairs in mm (first absolute, the rest differences). Includes escapes, pushes and speed limiting.
   assert.equal(gaps.length, 24);
-  for (const [s, i, mm] of gaps) {
+  for (const [s, i, mm, deci] of gaps) {
     const n = mm.length / 2, D = hide(s, i, n), P = markPaths(D)[s];
     let x = 0, y = 0;
     for (let k = 0; k < n; k++) {
       x += mm[2 * k]; y += mm[2 * k + 1];
       assert.equal(P.has[i + k], 1);
+      assert.ok(Math.abs(P.h[i + k] * 180 / Math.PI - deci[k] / 10) <= 0.1, s + " heading " + (i + k));
       assert.ok(Math.hypot(P.x[i + k] * 1000 - x, P.y[i + k] * 1000 - y) <= 1, `${s} frame ${i + k}`);
     }
     for (let k = i; k <= i + n; k++) {
@@ -122,7 +123,7 @@ test("a missing neighbour cancels the pull at that end, and only seen robots pus
 
 test("only low robots fit under the trench, no route gives no path, a shorter clock keeps the excess speed", () => {
   const w = { fps: 30, n: 90, field, left: [[3, 1]], right: [[6, 1]] };
-  assert.ok(path({ ...w, low: true }).every((p) => p[1] === 1));
+  assert.ok(path({ ...w, low: true }).every(p => p[1] <= 1 && p[1] >= 0.49));
   for (const low of [false, undefined]) assert.ok(path({ ...w, low }).some((p) => p[1] > 2));
   const D = crossing(), wall = { kind: "hub", poly: [[7.8, 0], [8.2, 8]] };
   D.geo = { field: { ...field, elements: [wall] } };
@@ -145,4 +146,88 @@ test("sample: identical simulation with paths off and on, down to every part sen
     return parts;
   }
   assert.deepEqual(run(true), run(false));
+});
+
+for (const [name, a, b, low, mm] of cases) test("lane geometry and millimetre parity: " + name, () => {
+  const curve = path({ field, fps: 30, left: [a], right: [b], n: mm.length / 2, low });
+  let x = 0, y = 0;
+  for (const [i, p] of curve.entries()) {
+    x += mm[2 * i]; y += mm[2 * i + 1];
+    assert.ok(Math.hypot(1000 * p[0] - x, 1000 * p[1] - y) <= 1, name + " " + i);
+  }
+  const points = [a, ...curve, b];
+  for (let i = 1; i < points.length; i++) {
+    const [u, v] = points[i - 1], [r, s] = points[i];
+    assert.ok(Math.hypot(r - u, s - v) * 30 <= 4.000001);
+    // Both ends of each part inside the padded structure must be in the same free interval.
+    if (name === "post" && v > 0.8487) { assert.ok(s <= v); continue; }
+    if (Math.max(u, r) <= 3.5987 || Math.min(u, r) >= 5.6525) continue;
+    if (name === "same side") assert.fail("unnecessary crossing");
+    const ys = [u, r].map(z => u === r ? v : v + (s - v) * (Math.min(5.6525, Math.max(3.5987, z)) - u) / (r - u));
+    assert.ok(ys.every(z => low && z >= 0.4935 && z < 0.8487) || ys.every(z => z > 2.0134 && z < 3.0076));
+  }
+});
+
+test("changing hidden lane evidence cannot change a route", () => {
+  const D = crossing(90), T = D.tracks.R1;
+  T.rx.fill(3).fill(6, 106); T.ry.fill(1);
+  const before = markPaths(D).R1;
+  for (let i = 16; i < 106; i++) { T.rx[i] = 3 + (i - 16) / 30; T.ry[i] = 0.65; }
+  assert.deepEqual(markPaths(D).R1, before);
+  assert.ok(before.y[60] > 2);
+});
+
+test("an unknown robot needs an independent seen trench crossing", () => {
+  const D = crossing(90, 60, 30), T = D.tracks.R1;
+  T.rx.fill(3).fill(6, 150); T.ry.fill(1);
+  assert.ok(markPaths(D).R1.y[105] > 2);
+  for (let i = 0; i < 50; i++) { T.rx[i] = 6 - i * 0.06; T.ry[i] = 0.65; }
+  assert.ok(markPaths(D).R1.y[105] < 0.85);
+  T.est[23] = 1;
+  assert.ok(markPaths(D).R1.y[105] > 2);
+});
+
+test("an impossible speed leaves the usual ghost in place", () => {
+  const D = crossing(31);
+  D.tracks.R1.rx.fill(13, 47);
+  const P = markPaths(D).R1;
+  assert.ok(!P.has.some(Boolean));
+  assert.deepEqual(P.vis, D.tracks.R1.vis);
+});
+
+for (const [name, p, q, a, b, mm, deci] of rotation) test("turning square: " + name, () => {
+  const c = Array.from({ length: 91 }, (_, i) => p.map((v, k) => v + (q[k] - v) * i / 90));
+  const rad = Math.PI / 180;
+  const plan = planRotation(c, a * rad, b * rad, 30, field);
+  assert.ok(plan);
+  near(plan.h[0], a * rad);
+  near(Math.cos(plan.h.at(-1) - b * rad), 1);
+  if (name === "long") assert.ok(plan.h.at(-1) - plan.h[0] < -Math.PI);
+  let x = 0, y = 0;
+  for (let i = 0; i < 90; i++) {
+    const [u, v] = plan.p[i + 1];
+    assert.ok(Math.abs(plan.h[i + 1] - plan.h[i]) <= 4 * rad + 1e-8);
+    assert.ok(30 * Math.hypot(u - plan.p[i][0], v - plan.p[i][1]) <= 4.000001);
+    for (let j = 0; j <= 10; j++) {
+      const t = j / 10, h = (1 - t) * plan.h[i] + t * plan.h[i + 1];
+      const cx = (1 - t) * plan.p[i][0] + t * u, cy = (1 - t) * plan.p[i][1] + t * v;
+      const r = 0.4318 * (Math.abs(Math.sin(h)) + Math.abs(Math.cos(h)));
+      if (name === "wall" || name === "overlap") {
+        const allowed = name === "overlap" && i < 15 ? 0.4318 * (Math.sin(a * rad) + Math.cos(a * rad)) - p[1] : 0;
+        assert.ok(r - cy <= allowed + 1e-8);
+      }
+      if (name === "hub" && cx >= 4.0287 && cx <= 5.2225) assert.ok(cy + r <= 3.4376);
+      if ((name === "trench" || name === "long") && Math.abs(cx - 4.6256) < 0.05)
+        assert.ok(cy - r >= 0.0635 && cy + r <= 50.34 * 0.0254);
+    }
+    if (i === 89) break;
+    x += mm[2 * i]; y += mm[2 * i + 1];
+    assert.ok(Math.hypot(1000 * u - x, 1000 * v - y) <= 1, name + " position " + i);
+    assert.ok(Math.abs(plan.h[i + 1] / rad - deci[i] / 10) <= 0.1, name + " heading " + i);
+  }
+});
+
+test("a centre that cannot escape in time gives no plan", () => {
+  const trapped = Array.from({ length: 10 }, () => [4.6256, 4.0345]);
+  assert.equal(planRotation(trapped, 0, 0, 30, field), null);
 });

@@ -48,6 +48,10 @@ replay.select("R2");        // follow a robot
 It lives in its own shadow root, so the page's styles do not reach it. It can keep its own time or follow a video player
 (`clock: "host"`). All options and calls are described above `mount()` in [`js/replay.js`](js/replay.js).
 
+Try `gapPaths: true` in `mount()` or `#paths=1` on the stand-alone page (off by default). When a robot goes unseen for
+more than 1 s and up to 10 s, its dashed ghost follows an estimated path if its name is known at both ends and a route
+is clear. The card still says “not seen” and the fuel simulation stays the same.
+
 ## What is measured, and what is not
 
 | | |

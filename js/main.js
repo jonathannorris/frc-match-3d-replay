@@ -1,7 +1,7 @@
 // The stand-alone page (index.html): mounts the replay (replay.js) on #app with the prebuilt files next to the page.
 // Link state in the hash: #t=<s from match start>&p=1 (paused)&sel=B2&cam=follow|top|ds_R1|...&look=tx,ty,tz,radius,az,pol
-// &perf=1 (console timing) &fsfb=1 (force the fill-the-window full screen, for testing). ?match=<id> picks a match
-// built by build_data.py (data/<id>.json); without it the sample match.
+// &paths=1 (estimated paths for ghosts) &perf=1 (console timing) &fsfb=1 (force the fill-the-window full screen, for testing).
+// ?match=<id> picks a match built by build_data.py (data/<id>.json); without it the sample match.
 import { mount } from "./replay.js";
 
 const root = document.getElementById("app");
@@ -15,6 +15,7 @@ async function start() {
     data: { match: `data/${id}.json` },
     field: "data/field.json",
     standalone: true,
+    gapPaths: h.get("paths") === "1",
     keyboard: "global",
     time: h.has("t") ? parseFloat(h.get("t")) : undefined,
     autoplay: h.get("p") !== "1",

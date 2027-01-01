@@ -11,8 +11,8 @@
 // Robots not seen (the same rule as the site's 2D map; sim.js markNotSeen): a robot is NOT SEEN for the whole of an
 // unbroken run of estimated (coasted, status "c") frames longer than round(1.0 * fps) frames (a frame seen only in an
 // alliance camera, pos_state "v", is a seen frame and breaks the run; sitedata.js); a shorter run stays
-// "estimated" (a faded robot on the coasted estimate) as before. A robot not seen is a faint ghost standing at its last
-// seen position and heading (faded in over 0.3 s), with its label and selection ring; no carried balls, flywheel glow,
+// "estimated" (a faded robot on the coasted estimate) as before. By default a ghost waits where it was last seen.
+// With gapPaths it may move along an estimated path. It stays faint, with its label and selection ring; no carried fuel, flywheel glow,
 // roller spin or launch flash are drawn on it, and the simulation leaves it out of everything that needs its position
 // (pick-ups, chute feeds, unseen shots, ball physics, contacts). Its detected launches start at their own measured
 // launch point. The card reads "not seen 3.2 s" (seconds since it was last detected) and no speed.
@@ -27,6 +27,7 @@
 import * as THREE from "./three.js";
 import { ballAt } from "./physics.js";
 import { SLOTS, BALL_R, makeGeo, decode, simulateInParts, joinParts, poseAt, nameAt, modelOf, drawnPath, drawnHeading } from "./sim.js";
+import { drawnAt, markPaths } from "./gappath.js";
 import { buildField, COLORS } from "./field.js";
 import { HALL, makeEnvironment, contactMaterial, netTexture, fuelMaterial, pileShade, rng } from "./look.js";
 import { buildRobot, hopperSlots } from "./robots.js";
@@ -42,7 +43,6 @@ const SPEEDS = [0.5, 1, 2, 4];
 const TINY_H = 360, TINY_W = 420, TINY_W_H = 480;
 // the card's Position wording on a frame where the robot was seen only in an alliance camera (a seen frame)
 const VIEW_TEXT = "alliance camera";
-// a robot not seen fades from its seen look into the ghost look over this long (opacity only; it is already held)
 // the card's "not seen" duration: one decimal, never "0.0" (it reads 0.1 s over the first frames of a not-seen run)
 const nsText = (v) => Math.max(0.1, v).toFixed(1);
 const CAMS = ["overview", "broadcast", "top", "red", "blue", "ds_R1", "ds_R2", "ds_R3", "ds_B1", "ds_B2", "ds_B3", "follow"];
@@ -152,7 +152,7 @@ const TEMPLATE = `
     <p class="aboutSum"><b>Measured:</b> where robots drive and when they score or pass<span class="aboutHead" hidden>, and which way they face where seen well</span>. <b>Inferred:</b> <span class="aboutNoHead">which way they face and </span>what kind of robot they are. <b>Simulated:</b> the fuel.</p>
     <h3>Measured from the video</h3>
     <ul>
-      <li><b>Robots.</b> Faded: position estimated. Ghost in a dashed outline: not seen for over a second, waiting where it was last seen.</li>
+      <li><b>Robots.</b> Faded: position estimated. Ghost in a dashed outline: not seen for over a second<span class="aboutGhost">, waiting where it was last seen</span>.</li>
       <li><b>Scoring attempts and passes.</b> Who, when, and where the fuel came down. The software does not see every one.</li>
       <li><b>Score bar.</b> Clock, scores and fuel counts.</li>
       <li><b>White rings.</b> Two robots bumping into each other.</li>
@@ -255,6 +255,8 @@ const TEMPLATE = `
  *   onLabels(on)        the labels (#) button was toggled inside the replay (true | false); not called for setLabels()
  *   onRequestPlay(), onRequestPause(), onRequestSeek(sec), onRequestRate(x)   "host" clock only, see clock
  *   fullscreenFallback  true forces the fill-the-window full screen even where element full screen exists (testing)
+ *   gapPaths      true to draw the ghost moving along an estimated path while a robot is not seen for over 1 s
+ *                 and up to 10 s, with a known name at both ends. Drawing only, default false
  *   standalone    true on our own page: safe-area insets always on, document title set
  *   perf          true logs simulation time, pictures drawn and frame-time stats to the console
  *   signal        AbortSignal: aborting while loading cleans up and rejects with an AbortError
@@ -316,10 +318,11 @@ const TEMPLATE = `
  *                 "C" | "P" | "U", or null on a match without name states; text the label's text; bumper the text on
  *                 the model's bumper. Whether labels are toggled on does not change it. A slot with no robot shown
  *                 (no measured track, or did not play) has { state: null, text: null, bumper: null }
- *   debugSeen()   for tests: { R1: { notSeen, forS, x, y, est, view }, ... } (est: on an estimated frame; view: seen only
+ *   debugSeen()   for tests: { R1: { notSeen, forS, x, y, est, view, path }, ... } (est: on an estimated frame; view: seen only
  *                 in an alliance camera at that frame) as drawn at the last frame drawn: notSeen true while the
  *                 robot is not seen (see the top of this file), forS the seconds since it was last detected (0 when
- *                 seen), x / y where its model stands (field metres). A slot with no robot shown has all four null
+ *                 seen), x / y where its model stands (field metres), path true while on a gap path.
+ *                 A slot with no robot shown has notSeen, forS, x, y and path null
  *   debugDraw()   for tests: { pictures: how many were drawn so far, inView: false while none is drawn because the
  *                 replay is out of view, ballsTo: the seconds from match start up to which there are balls (-Infinity:
  *                 none yet, Infinity: the whole match) }
@@ -360,6 +363,7 @@ export async function mount(rootEl, opts = {}) {
   shadow.append(style, app);
   const $ = (cls) => app.querySelector("." + cls);
   if (opts.standalone) app.classList.add("sa");
+  if (opts.gapPaths) $("aboutGhost").textContent = ". The ghost follows an estimated path where one is available";
   if (bare) $("view").removeAttribute("tabindex");
   app.classList.toggle("bare", bare);
   const ui = bare ? { scoreBar: false, timeline: false, chips: false, camera: false, labels: false }
@@ -730,6 +734,7 @@ export async function mount(rootEl, opts = {}) {
   // fine: rounder parts and more small ones; left out in a phone-size view, where they are not seen
   const fine = Math.min(rect0.width || 800, rect0.height || 600) >= 340, netMap = netTexture();
   const robots = {}, motion = {}, path = {};
+  const gaps = opts.gapPaths ? markPaths(D) : null;
   for (const s of SLOTS) {
     const r = D.robots[s];
     robots[s] = buildRobot(s, r.team, r.alliance, r.type, { fine, netMap, event: D.eventKey });
@@ -1363,13 +1368,8 @@ export async function mount(rootEl, opts = {}) {
   // from its ghost spot to the detected position, or a seek crosses a gap) the Follow camera eases over 0.6 s with the
   // cubic ease of the other camera moves instead of its usual quick catch-up
   let followNs = null;
-  // poseAt() on the drawn path
   function drawnPose(s, tt) {
-    const p = poseAt(D, s, tt), P = path[s], n = D.tracks[s].n, u = Math.max(0, Math.min(n - 1, tt - D.f0)) - p.i, j = Math.min(n - 1, p.i + 1);
-    const dh = P.h[j] - P.h[p.i];
-    p.x = P.x[p.i] + (P.x[j] - P.x[p.i]) * u; p.y = P.y[p.i] + (P.y[j] - P.y[p.i]) * u;
-    p.h = P.h[p.i] + Math.atan2(Math.sin(dh), Math.cos(dh)) * u;
-    return p;
+    return drawnAt(poseAt(D, s, tt), path[s], gaps?.[s], tt - D.f0);
   }
   function updateScene(tt) {
     const fi = Math.max(0, Math.min(D.N - 1, Math.floor(tt)));
@@ -1389,8 +1389,7 @@ export async function mount(rootEl, opts = {}) {
       const [wheel, roller, ax, ay] = motion[s](tt);
       R.body.rotation.y = -Math.atan2(zf - zb, 0.72) - (ax * c + ay * sn);
       R.body.rotation.x = Math.atan2(zl - zr, 0.72) + (ay * c - ax * sn);
-      // how solid: seen, on an estimate, or not seen (a faint ghost at its last seen position; no flywheel glow, no
-      // roller spin, no carried balls, no launch flash), eased over time by sim.js markShown
+      // how solid: seen, on an estimate, or not seen (a faint ghost), eased over time by sim.js markShown
       p.shade = R.setShown(p.sol, p.gho, p.vis);
       const shooting = isShooting(s, tt), spin = shooting && !p.ns;
       R.move(p.tur && p.tur.map((a) => a - p.h), wheel, roller, spin ? 1.6 * (1 - p.gho) : 0);
@@ -1440,7 +1439,9 @@ export async function mount(rootEl, opts = {}) {
         // being taken in: move into the robot's intake (from up to 5 m away when it launched with an empty hopper), or
         // for a launch by a robot not seen, to where that flight starts (tox, toy)
         const dur = l.far ? Math.max(7, (l.far / 6) * fps) : 7;
-        const p = poses[SLOTS[l.by]], u = (tt - l.t1) / dur;
+        const s = SLOTS[l.by], u = (tt - l.t1) / dur;
+        // An intake already in progress still goes to the same place, even if the ghost moves on.
+        const p = gaps?.[s] ? drawnAt(poses[s], path[s], null, tt - D.f0) : poses[s];
         const ix = l.tox !== undefined ? l.tox : p.x + Math.cos(p.h) * 0.4, iy = l.tox !== undefined ? l.toy : p.y + Math.sin(p.h) * 0.4;
         if (k + ka < MAXB) setBall(k++, l.x + (ix - l.x) * u, l.y + (iy - l.y) * u, BALL_R + 0.12 * u, l.id, 1 - 0.5 * u);
       } else if (l.end === 3 && tt < l.t1 + 15) {
@@ -1740,8 +1741,8 @@ export async function mount(rootEl, opts = {}) {
     debugNames: () => Object.fromEntries(SLOTS.map((s) => [s, absent[s] ? { state: null, text: null, bumper: null } : robots[s].nameShown()])),
     debugSeen: () => Object.fromEntries(SLOTS.map((s) => {
       const p = poses[s];
-      if (absent[s] || !p) return [s, { notSeen: null, forS: null, x: null, y: null }];
-      return [s, { notSeen: p.ns, forS: p.ns ? +p.nsS.toFixed(3) : 0, x: robots[s].root.position.x, y: robots[s].root.position.y, est: p.est, view: p.view }];
+      if (absent[s] || !p) return [s, { notSeen: null, forS: null, x: null, y: null, path: null }];
+      return [s, { notSeen: p.ns, forS: p.ns ? +p.nsS.toFixed(3) : 0, x: robots[s].root.position.x, y: robots[s].root.position.y, est: p.est, view: p.view, path: p.path }];
     })),
     debugDraw: () => ({ pictures, inView: inView(), ballsTo: sim.upTo < 0 ? -Infinity : toSec(sim.upTo) }),
     debugInput: () => ({

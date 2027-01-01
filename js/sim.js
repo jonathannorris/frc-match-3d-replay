@@ -306,6 +306,35 @@ export function markShown(T, fps) {
   }
   return T;
 }
+// The path a robot is drawn on. The site's positions are rounded to a centimetre, a fifth of a robot's step from one video
+// frame to the next: the picture shakes when the camera follows it. So each drawn position (and heading) is a mean of the
+// frames around it (weights of a bell curve, 2.2 frames wide). Never across a jump or into a gap: the window shrinks
+// there, so the ends stay where they are. For the picture only: the fuel simulation and the numbers use the track itself.
+// The positions stay as they are for the whole match. The headings do not: the simulation turns robots towards what they
+// score (faceFor) and joinParts() puts that into the track part by part, so drawnHeading() is asked again after each part.
+const PATH_W = Array.from({ length: 6 }, (_, k) => Math.exp(-0.5 * (k / 2.2) ** 2));
+// step(i): from frame i to i + 1, or NaN where the path breaks
+function smoothPath({ n, ns }, step, get) {
+  const out = new Float64Array(n), d = new Float64Array(n), room = new Uint8Array(n), R = PATH_W.length - 1;
+  for (let i = 0; i < n - 1; i++) d[i] = ns[i] !== ns[i + 1] ? NaN : step(i);
+  for (let i = 1; i < n; i++) room[i] = d[i - 1] === d[i - 1] ? Math.min(R, room[i - 1] + 1) : 0;
+  for (let i = n - 1, k = 0; i >= 0; i--) { k = i < n - 1 && d[i] === d[i] ? Math.min(R, k + 1) : 0; room[i] = Math.min(room[i], k); }
+  for (let i = 0; i < n; i++) {
+    let sum = 0, w = PATH_W[0], a = 0, b = 0;
+    for (let k = 1; k <= room[i]; k++) { a += d[i + k - 1]; b -= d[i - k]; sum += PATH_W[k] * (a + b); w += 2 * PATH_W[k]; }
+    out[i] = get(i) + sum / w;
+  }
+  return out;
+}
+export const drawnHeading = (T) => smoothPath(T, (i) => { const v = wrap(T.head[i + 1] - T.head[i]); return Math.abs(v) > 0.5 ? NaN : v; }, (i) => T.head[i]);
+export function drawnPath(T) {
+  const jump = (i) => Math.hypot(T.x[i + 1] - T.x[i], T.y[i + 1] - T.y[i]) > 0.3;
+  return {
+    x: smoothPath(T, (i) => (jump(i) ? NaN : T.x[i + 1] - T.x[i]), (i) => T.x[i]),
+    y: smoothPath(T, (i) => (jump(i) ? NaN : T.y[i + 1] - T.y[i]), (i) => T.y[i]),
+    h: drawnHeading(T),
+  };
+}
 // a launch point (metres) the replay can start a flight at: given and on the field
 const onField = (g, x, y) => x !== null && y !== null && Number.isFinite(x) && Number.isFinite(y) && x >= 0 && x <= g.L && y >= 0 && y <= g.W;
 
@@ -722,6 +751,7 @@ export const INTAKE_REACH = 0.35;                 // how far ahead of the bumper
 export const HP_BACK_R = 4.0;                     // a ball this close to an empty outpost is taken back in (assumed)
 export const OUTPOST_FEED_RATE = 6;               // balls per second through the chute door (assumed)
 const TURN_S = 0.5;                               // a robot turns to a launch it was not foreseen for this long before and after it (faceFor)
+const TURN_MAX = 4 * Math.PI;                     // ... and never faster than this (rad/s, two turns a second): without the room it does not turn
 
 // onFrame(f, S, lives), optional: called when frame f has been worked out, with everything so far: S (the same object that
 // is returned at the end; its lives, stats and mem are filled only then) and lives, two lists: the balls on the floor, the
@@ -899,6 +929,9 @@ export function simulate(D, onFrame = null) {
     while (a > 0 && free(a - 1) && i - a < Math.max(4, Math.min(H, f - last))) a--;
     while (b < n - 1 && free(b + 1) && b - i < H) b++;
     const ha = T.head[a], hb = T.head[b], to = Math.atan2(p[1] - T.y[i], p[0] - T.x[i]) + (S.back180 ? Math.PI : 0), ease = (u) => u * u * (3 - 2 * u);
+    // no room for it (a gap or a measured heading right beside the launch): better not turned than snapped round
+    const most = TURN_MAX / 1.5 / fps;                               // (1.5: the ease's fastest moment)
+    if (Math.abs(wrap(to - ha)) > most * (i - a) || Math.abs(wrap(hb - to)) > most * (b - i)) return;
     for (let k = a; k <= i; k++) T.head[k] = ha + wrap(to - ha) * (i > a ? ease((k - a) / (i - a)) : 1);
     for (let k = i + 1; k <= b; k++) T.head[k] = to + wrap(hb - to) * ease((k - i) / (b - i));
   };
@@ -1024,7 +1057,9 @@ export function simulate(D, onFrame = null) {
   const nsAt = (s, f) => { const i = f - f0; return i >= 0 && i < n && D.tracks[s].ns[i] === 1; };
   const hw = ROBOT_HALF + 0.02;
   const slotIdx = Object.fromEntries(SLOTS.map((s, i) => [s, i]));
-  const wants = (s, f) => hop[s] < Math.min(spec[s].cap, demand(s, f) + 3);
+  // due: balls on their way from the outpost's chute, each with a place kept for it in the hopper
+  const due = Object.fromEntries(SLOTS.map((s) => [s, 0])), room = (s) => hop[s] + due[s] < spec[s].cap;
+  const wants = (s, f) => room(s) && hop[s] < demand(s, f) + 3;
 
   const nearestFloor = (x, y, R) => floor.nearest(x, y, R);
   // a ball leaves the hopper (or the outpost) into the air; it arrives / lands later
@@ -1102,7 +1137,7 @@ export function simulate(D, onFrame = null) {
         F.next = spawn(F.lf + F.T, F.x1, F.y1, F.z1, nx * vr - ny * vt, ny * vr + nx * vt, Math.max(0.8, -vz * 0.35), { launched: true, miss: true });
         st.missOff = (st.missOff || 0) + 1;
       } else if (e.k === "feed") {
-        airN--; hop[e.F.src]++;
+        airN--; hop[e.F.src]++; due[e.F.src]--;
       } else if (e.k === "exit") {
         // processed FUEL has left the HUB through one of four exits into the NEUTRAL ZONE [5.4]: on with the same
         // position and speed
@@ -1126,7 +1161,7 @@ export function simulate(D, onFrame = null) {
         // outpost chute: the human player releases fuel through the chute door to a robot at the outpost (G425 A)
         const o = g.outpost[al];
         if (want && stock[al] > 0 && feedT[s] === 0 && Math.abs(x - o.x) < ROBOT_HALF + 0.3 && Math.abs(y - o.y) < 0.6) {
-          stock[al]--; st.outpostFeeds++; feedT[s] = Math.round(fps / OUTPOST_FEED_RATE);
+          stock[al]--; due[s]++; st.outpostFeeds++; feedT[s] = Math.round(fps / OUTPOST_FEED_RATE);
           const out = al === "red" ? 1 : -1;
           const F = { lf: f, T: 10, Ts: 10 / fps, x0: o.x + out * 0.05, y0: o.y, z0: 28.1 * IN + BALL_R, x1: x + c * 0.3, y1: y + sn * 0.3, z1: 0.25, vz: 0, kind: "x", al, src: s, hp: false };
           F.vz = (F.z1 - F.z0 + 0.5 * G * F.Ts * F.Ts) / F.Ts;
@@ -1135,14 +1170,14 @@ export function simulate(D, onFrame = null) {
         // intake first: a ball in the intake zone (the front bumper and 0.35 m ahead of it, full width) is taken in when
         // the robot is collecting and its intake rate allows; every other ball it meets is shoved by the bumpers in the
         // physics step below
-        if (want && hop[s] < spec[s].cap && tokens[s] >= 1) {
+        if (want && room(s) && tokens[s] >= 1) {
           const cand = floor.near(x + c * 0.3, y + sn * 0.3, hw + INTAKE_REACH).filter((b) => {
             const dx = b.x - x, dy = b.y - y, lx = dx * c + dy * sn, ly = -dx * sn + dy * c;
             b._lx = lx;
             return lx > -0.05 && lx < hw + INTAKE_REACH && Math.abs(ly) < hw + 0.04;
           }).sort((p, q) => p._lx - q._lx || p.id - q.id);
           for (const life of cand) {
-            if (tokens[s] < 1 || hop[s] >= spec[s].cap) break;
+            if (tokens[s] < 1 || !room(s)) break;
             tokens[s] -= 1; hop[s]++; st.pickups++;
             endLife(life, f, 1, slotIdx[s]);
           }

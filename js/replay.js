@@ -26,7 +26,7 @@
 // none while the replay is out of view. Anything new that changes the scene by itself must call redraw().
 import * as THREE from "./three.js";
 import { ballAt } from "./physics.js";
-import { SLOTS, BALL_R, makeGeo, decode, simulateInParts, joinParts, poseAt, nameAt, modelOf } from "./sim.js";
+import { SLOTS, BALL_R, makeGeo, decode, simulateInParts, joinParts, poseAt, nameAt, modelOf, drawnPath, drawnHeading } from "./sim.js";
 import { buildField, COLORS } from "./field.js";
 import { HALL, makeEnvironment, contactMaterial, netTexture, fuelMaterial, pileShade, rng } from "./look.js";
 import { buildRobot, hopperSlots } from "./robots.js";
@@ -68,33 +68,6 @@ function bodyMotion(T, shoot, fps, f0) {
     const u = Math.min(n - 1, Math.max(0, t - f0)), i = Math.floor(u), k = i * 4, j = Math.min(n - 1, i + 1) * 4;
     const at = (d) => a[k + d] + (a[j + d] - a[k + d]) * (u - i);
     return [at(0), at(1), at(2), at(3)];
-  };
-}
-
-// The path a robot is drawn on. The site's positions are rounded to a centimetre, a fifth of a robot's step from one video
-// frame to the next: the picture shakes when the camera follows it. So each drawn position (and heading) is a mean of the
-// frames around it (weights of a bell curve, 2.2 frames wide). Never across a jump or into a gap: the window shrinks
-// there, so the ends stay where they are. For the picture only: the fuel simulation and the numbers use the track itself.
-const PATH_W = Array.from({ length: 6 }, (_, k) => Math.exp(-0.5 * (k / 2.2) ** 2));
-function drawnPath(T) {
-  const { n, ns } = T, turn = (d) => Math.atan2(Math.sin(d), Math.cos(d));
-  const smooth = (step, get) => {       // step(i): from frame i to i + 1, or NaN where the path breaks
-    const out = new Float64Array(n), d = new Float64Array(n), room = new Uint8Array(n), R = PATH_W.length - 1;
-    for (let i = 0; i < n - 1; i++) d[i] = ns[i] !== ns[i + 1] ? NaN : step(i);
-    for (let i = 1; i < n; i++) room[i] = d[i - 1] === d[i - 1] ? Math.min(R, room[i - 1] + 1) : 0;
-    for (let i = n - 1, k = 0; i >= 0; i--) { k = i < n - 1 && d[i] === d[i] ? Math.min(R, k + 1) : 0; room[i] = Math.min(room[i], k); }
-    for (let i = 0; i < n; i++) {
-      let sum = 0, w = PATH_W[0], a = 0, b = 0;
-      for (let k = 1; k <= room[i]; k++) { a += d[i + k - 1]; b -= d[i - k]; sum += PATH_W[k] * (a + b); w += 2 * PATH_W[k]; }
-      out[i] = get(i) + sum / w;
-    }
-    return out;
-  };
-  const jump = (i) => Math.hypot(T.x[i + 1] - T.x[i], T.y[i + 1] - T.y[i]) > 0.3;
-  return {
-    x: smooth((i) => (jump(i) ? NaN : T.x[i + 1] - T.x[i]), (i) => T.x[i]),
-    y: smooth((i) => (jump(i) ? NaN : T.y[i + 1] - T.y[i]), (i) => T.y[i]),
-    h: smooth((i) => { const v = turn(T.head[i + 1] - T.head[i]); return Math.abs(v) > 0.5 ? NaN : v; }, (i) => T.head[i]),
   };
 }
 
@@ -1688,6 +1661,8 @@ export async function mount(rootEl, opts = {}) {
   const pf = { n: 0, work: 0, gap: 0, max: 0, pics: 0, t0: performance.now() };
   if (PERF && status.convertMs != null) console.log(`[perf] convert ${status.convertMs} ms`);
   onPart = (part) => {             // more balls have come (null: none will, the simulation failed)
+    // the part can have turned robots: draw them on the headings as they are now
+    if (part) for (const s of SLOTS) path[s].h = drawnHeading(D.tracks[s]);
     if (part && part.first) hubTimes(sim.S.hubFlash);
     if (!part || part.last) aboutStats();
     if (PERF && part && part.last) console.log(`[perf] simulate ${part.last.ms.toFixed(0)} ms, ball keyframes ${sim.S.mem.keyframes} (${(sim.S.mem.bytes / 1e6).toFixed(2)} MB)`);

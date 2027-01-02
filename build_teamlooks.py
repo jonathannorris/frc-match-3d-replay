@@ -26,10 +26,12 @@ only at high confidence, greyed.
 
 On top of these comes team_types_season.json, measured over all matches of the season (experiments/robot_types/season in
 the main project): "turns" (the hub lies at any angle to the chassis when the robot scores, standing still: a turret),
-"wide" and "fixed" (the robot turns itself to the hub; wide: fuel leaves faster than any described single shooter's).
+"wide" and "fixed" (the robot turns itself to the hub; wide: fuel leaves as fast and side by side as from no described
+single shooter).
 It decides turret or not for everybody but the owner's entries, because it rests on dozens of measured bursts and a
 picture on a few frames: "turns" makes the robot a turret (or keeps its two), "wide" and "fixed" take away a turret that
-was only read off pictures, and "wide" gives a wide roller to a robot that nothing else tells the type of. Of the
+was only read off pictures (the next reading that fits counts then), and "wide" gives a wide roller to a robot that
+nothing else tells the type of. Of the
 descriptions it changes one thing: a single fixed outlet that turns becomes a turret. Standard library only.
 """
 from __future__ import annotations
@@ -129,15 +131,17 @@ def season(folder: Path = HERE) -> dict:
     return {str(t): k for k in ("turns", "wide", "fixed") for t in d.get(k, [])}
 
 
-def measured(e: dict, says: str | None) -> dict:
-    """Entry e after the season's word on the team (see the top of this file)."""
-    if e.get("by") == "owner" or says is None or elsewhere(e):
-        return e
-    if says == "turns":
-        return e if e["type"] in ("turret", "twin") else {**e, "type": "turret"}
-    if e["type"] in ("turret", "twin", "plain"):
-        return {**e, "type": "wide_clear" if says == "wide" else "plain", "fires": "unknown"}
-    return e
+def measured(order: list[dict], says: str | None) -> dict:
+    """The first of the entries (best first) that fits the season's word on the team; if none does, the best one's colours
+    on the type the season gives."""
+    best = order[0] if order else {"type": "plain"}
+    if best.get("by") == "owner" or says is None or elsewhere(best):
+        return best
+    fits = ("turret", "twin") if says == "turns" else ("wide_clear", "wide_net", "single")
+    for e in order:
+        if e["type"] in fits and not elsewhere(e):
+            return e
+    return {**best, "type": {"turns": "turret", "wide": "wide_clear"}.get(says, "plain"), "fires": "unknown"}
 
 
 def usable(e, seen: dict | None = None) -> bool:
@@ -168,8 +172,8 @@ def type_files(folder: Path = HERE) -> list[dict]:
             v = v if isinstance(v, dict) else {}
             every = {"": v.get("default"), **(v.get("events") or {})} if "default" in v or "events" in v else {"": v}
             if name == TYPE_FILES[0]:
-                seen[team] = every.get("") or {}
-            good = {ev: e for ev, e in every.items() if usable(e, seen.get(team))} if team.isdigit() else {}
+                seen.update({(team, ev): e for ev, e in every.items() if e})
+            good = {ev: e for ev, e in every.items() if usable(e, seen.get((team, ev)) or seen.get((team, "")))} if team.isdigit() else {}
             unused += len([e for e in every.values() if e]) - len(good)
             if good:
                 out[team] = good
@@ -188,7 +192,7 @@ def choose(team: str, ev: str, files: list[dict], described: bool, says: str | N
         return 1 if e.get("by") != "pipeline" else 0 if e.get("confidence") == "high" or elsewhere(e) else 2
     found = [(rank(m[k]) == 2, k != ev, rank(m[k]), i) for i, m in enumerate(mine) for k in dict.fromkeys((ev, "")) if m.get(k)]
     order += [mine[i][ev if not far else ""] for _, far, _, i in sorted(found)]      # the pipeline's medium entries come last
-    e = measured(order[0] if order else {"type": "plain"}, says)
+    e = measured(order, says)
     sure = e.get("confidence") == "high"
     back = e.get("fires") == "back" and e["type"] not in ("turret", "twin") and (sure or e.get("by") != "pipeline")
     return [e["type"], back,

@@ -161,6 +161,7 @@ const TEMPLATE = `
     <ul>
       <li class="aboutNoHead"><b>Facing.</b> Robots face the way they drive, or their target while scoring or passing.</li>
       <li class="aboutHead" hidden><b>Facing.</b> Even where it is measured, front and back may be mixed up. Elsewhere robots face the way they drive, or their target.</li>
+      <li><b>The start.</b> Robots are often first measured a moment after they set off. The way from their starting line to there, up to 1.5 s, is filled in.</li>
       <li><b>Robot models.</b> Each team's kind of robot, not an exact model.</li>
       <li><b>Passes.</b> Any fuel sent from outside the robot's own alliance zone (rule G407).</li>
       <li><b>Misses.</b> A scoring attempt the score bar did not count comes off the rim.</li>

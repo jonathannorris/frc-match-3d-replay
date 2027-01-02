@@ -172,7 +172,7 @@ def type_files(folder: Path = HERE) -> list[dict]:
             v = v if isinstance(v, dict) else {}
             every = {"": v.get("default"), **(v.get("events") or {})} if "default" in v or "events" in v else {"": v}
             if name == TYPE_FILES[0]:
-                seen.update({(team, ev): e for ev, e in every.items() if e})
+                seen.update({(team, ev): e for ev, e in every.items() if e and e.get("confidence") in ("high", "medium")})
             good = {ev: e for ev, e in every.items() if usable(e, seen.get((team, ev)) or seen.get((team, "")))} if team.isdigit() else {}
             unused += len([e for e in every.values() if e]) - len(good)
             if good:

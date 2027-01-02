@@ -22,7 +22,15 @@ do not count (its false calls in the test were turrets), and the pipeline's coun
 show that it turns ("turns": true; right for 47 of 48 described teams), or where team_types_seen gives the same kind of
 shooter by itself, medium or better (alone they were right for 2 of 5). A pipeline entry that says another robot was
 seen at an event makes the team plain there. The pipeline's firing side is used at high confidence only. Colours are used
-only at high confidence, greyed. Standard library only.
+only at high confidence, greyed.
+
+On top of these comes team_types_season.json, measured over all matches of the season (experiments/robot_types/season in
+the main project): "turns" (the hub lies at any angle to the chassis when the robot scores, standing still: a turret),
+"wide" and "fixed" (the robot turns itself to the hub; wide: fuel leaves faster than any described single shooter's).
+It decides turret or not for everybody but the owner's entries, because it rests on dozens of measured bursts and a
+picture on a few frames: "turns" makes the robot a turret (or keeps its two), "wide" and "fixed" take away a turret that
+was only read off pictures, and "wide" gives a wide roller to a robot that nothing else tells the type of. Of the
+descriptions it changes one thing: a single fixed outlet that turns becomes a turret. Standard library only.
 """
 from __future__ import annotations
 
@@ -114,6 +122,24 @@ def kind(e: dict) -> str:
     return e["type"].split("_")[0]           # the two wide types differ only in the hopper's walls
 
 
+def season(folder: Path = HERE) -> dict:
+    """What the season's measurements say of each team: {team: "turns", "wide" or "fixed"}."""
+    f = folder / "team_types_season.json"
+    d = json.loads(f.read_text()) if f.exists() else {}
+    return {str(t): k for k in ("turns", "wide", "fixed") for t in d.get(k, [])}
+
+
+def measured(e: dict, says: str | None) -> dict:
+    """Entry e after the season's word on the team (see the top of this file)."""
+    if e.get("by") == "owner" or says is None or elsewhere(e):
+        return e
+    if says == "turns":
+        return e if e["type"] in ("turret", "twin") else {**e, "type": "turret"}
+    if e["type"] in ("turret", "twin", "plain"):
+        return {**e, "type": "wide_clear" if says == "wide" else "plain", "fires": "unknown"}
+    return e
+
+
 def usable(e, seen: dict | None = None) -> bool:
     """Whether an entry counts; seen: what team_types_seen says of the team, for the pipeline's medium entries."""
     if not isinstance(e, dict) or e.get("type") not in TYPES:
@@ -152,7 +178,7 @@ def type_files(folder: Path = HERE) -> list[dict]:
     return files
 
 
-def choose(team: str, ev: str, files: list[dict], described: bool) -> list | None:
+def choose(team: str, ev: str, files: list[dict], described: bool, says: str | None = None) -> list | None:
     """What team is drawn as at event ev ("": anywhere else): [type, over the back, frame, trim], or None for its description."""
     mine = [f.get(team, {}) for f in files]
     order = [m.get(k) for k in (ev, "") for m in mine if (m.get(k) or {}).get("by") == "owner"]
@@ -162,7 +188,7 @@ def choose(team: str, ev: str, files: list[dict], described: bool) -> list | Non
         return 1 if e.get("by") != "pipeline" else 0 if e.get("confidence") == "high" or elsewhere(e) else 2
     found = [(rank(m[k]) == 2, k != ev, rank(m[k]), i) for i, m in enumerate(mine) for k in dict.fromkeys((ev, "")) if m.get(k)]
     order += [mine[i][ev if not far else ""] for _, far, _, i in sorted(found)]      # the pipeline's medium entries come last
-    e = order[0] if order else {"type": "plain"}
+    e = measured(order[0] if order else {"type": "plain"}, says)
     sure = e.get("confidence") == "high"
     back = e.get("fires") == "back" and e["type"] not in ("turret", "twin") and (sure or e.get("by") != "pipeline")
     return [e["type"], back,
@@ -183,10 +209,13 @@ def main() -> None:
         f = SYN / (f"robot_profiles_{ev}.json" if ev else "robot_profiles.json")
         for team, p in json.loads(f.read_text()).items():
             looks[team], src[team] = row(p), ev or "2026oncmp2"
-    files = type_files()
+    files, says = type_files(), season()
+    for team, r in looks.items():                # described with one fixed outlet, but the season shows that it turns
+        if says.get(team) == "turns" and r[0] == "f":
+            r[0], r[-1] = "t", 0
     groups, colours, at_event = {k: [] for k in TYPES}, {}, {}
-    for team in sorted({t for f in files for t in f}, key=int):
-        base = choose(team, "", files, team in looks)
+    for team in sorted({t for f in files for t in f} | set(says), key=int):
+        base = choose(team, "", files, team in looks, says.get(team))
         if base:
             looks.pop(team, None)
             if base[0] != "plain" or any(base[1:]):
@@ -194,7 +223,7 @@ def main() -> None:
             if any(base[2:]):
                 colours[team] = base[2:]
         for ev in sorted({ev for f in files for ev in f.get(team, {})} - {""}):
-            here = choose(team, ev, files, base is None)
+            here = choose(team, ev, files, base is None, says.get(team))
             if here and here != base:            # only where it differs from the team's default
                 at_event.setdefault(ev, {})[team] = [here[0], int(here[1]), *(here[2:] if any(here[2:]) else [])]
     out = ["// What each team's robot looks like, for the kit of parts in robots.js. Written by build_teamlooks.py from the project's",

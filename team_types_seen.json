@@ -4,6 +4,7 @@
 "781": {"type": "single", "fires": "unknown", "hopper": "clear", "frame": null, "accent": null, "confidence": "low", "by": "claude", "note": "small head at rear corner beside black belt lift; may turn"},
 "854": {"type": "turret", "fires": "unknown", "hopper": "clear", "frame": null, "accent": "#4f9a63", "confidence": "low", "by": "claude", "note": "one compact head at rear; turning not proven"},
 "1305": {"type": "twin", "fires": "unknown", "hopper": "clear", "frame": null, "accent": null, "confidence": "low", "by": "claude", "note": "two heads seem to lean different ways at rear"},
+"1690": {"type": "turret", "fires": "unknown", "hopper": "clear", "frame": "#1d191f", "accent": null, "confidence": "high", "by": "owner", "note": "one turret: the owner, 1 Jan 2027; the black frame and clear hopper were read by Claude off match video"},
 "2013": {"type": "turret", "fires": "unknown", "hopper": "clear", "frame": null, "accent": "#c8642f", "confidence": "medium", "by": "claude", "note": "small orange head on round base, seen at different angles"},
 "2200": {"type": "wide_net", "fires": "unknown", "hopper": "net", "frame": "#2a2a2c", "accent": null, "confidence": "high", "by": "claude", "note": "three lanes side by side, black square-mesh hopper sides"},
 "2386": {"type": "plain", "fires": "unknown", "hopper": "clear", "frame": null, "accent": "#b8923a", "confidence": "low", "by": "claude", "note": "yellow modules across rear, one or several shooters unclear; blue lid"},

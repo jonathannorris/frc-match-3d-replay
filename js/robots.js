@@ -361,7 +361,7 @@ function buildMachine(L, T, hop, R, col, mats, rig, fine, shadows) {
   // hopper or, turned half round, out over the back. Turrets: a head on a ring that turns by itself, clear above the
   // tower (it sweeps a circle of 0.115 m about its pivot: inside the frame, the hopper and the low robots' height)
   if (L.kind === "n") g.box(x0 + 0.03, x1 + 0.02, -w + 0.02, w - 0.02, zt + 0.01, zt + 0.03, L.trim, 0.4);
-  else if (L.kind !== "b") (L.turret ? L.lanes : [L.kind === "w" ? 0 : L.lanes[0]]).forEach((y0, q) => {
+  else if (L.kind !== "b") (L.kind === "w" ? [0] : L.lanes).forEach((y0, q) => {
     const h = new Parts(), f = new Parts(), wide = L.kind === "w", hw = wide ? w - 0.02 : L.turret ? 0.074 : 0.078, ra = L.turret ? 0.085 : 0.093, arc = [];
     if (L.turret) {
       g.tube([fx, y0, zt - 0.012], [fx, y0, zt + 0.014], 0.108, fine ? 20 : 12, L.frame, 0.8);           // its ring, fixed

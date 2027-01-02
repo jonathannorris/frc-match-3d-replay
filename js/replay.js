@@ -269,7 +269,7 @@ const TEMPLATE = `
  *                   tracks[slot].ids), false otherwise,
  *                   headings: true when the match has measured headings (frames.json headings), false otherwise,
  *                   models: what each slot's robot is drawn as: { R1: "described" (the team's own description), or a
- *                   generic type: "wide_clear" | "wide_net" | "single" | "turret" | "twin", or "plain" (not known), ... },
+ *                   generic type: "wide_clear" | "wide_net" | "single" | "double" | "turret" | "twin", or "plain" (not known), ... },
  *                   balls: "pending" (none yet) | "partial" (up to some time of the match) | "done" (the whole match) |
  *                   "failed" (the match failed to load, or the balls could not be simulated: ok is then false),
  *                   reason, matchId, simulateMs (null until balls is "done"), convertMs (siteData only) } — ok is false
@@ -1634,10 +1634,10 @@ export async function mount(rootEl, opts = {}) {
       E.cSpeed.textContent = !p.ns ? `${(p.sp * FT).toFixed(1)} ft/s` : speedNs ? "not seen" : "–";
       E.cFuelN.textContent = fu ? `${fu[0]}` : "–";
       E.cFuelR.textContent = fu ? ` (${fu[1]}–${fu[2]})` : "";
-      E.cTrack.textContent = p.ns ? `not seen ${nsText(p.nsS)} s` : p.est ? "estimated" : p.view ? VIEW_TEXT : "detected";
+      E.cTrack.textContent = p.ns ? `not seen ${nsText(p.nsS)} s` : p.est || p.i < D.tracks[selected].start ? "estimated" : p.view ? VIEW_TEXT : "detected";
       E.cGen.hidden = models[selected] === "described";
       E.cType.textContent = r.type === "low" ? "low (fits under trench)" : "tall";
-      E.cTrack.className = p.ns ? "cTrack ns" : p.est ? "cTrack est" : "cTrack";
+      E.cTrack.className = p.ns ? "cTrack ns" : p.est || p.i < D.tracks[selected].start ? "cTrack est" : "cTrack";
       E.cShoot.hidden = !shooting;
       E.cShoot.textContent = badge;
     } else if (cardDirty) layoutCard();

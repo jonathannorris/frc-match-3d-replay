@@ -16,6 +16,7 @@
 // and the ball physics (bounces, rolling, bumpers shoving balls; see physics.js).
 // The simulation conserves fuel: 504 balls all match, none created, none lost.
 import { createFloor, createHubs } from "./physics.js";
+import { withStart } from "./start.js";
 import { TEAM_LOOKS, TEAM_TYPES, TYPE_COLOURS, EVENT_TYPES } from "./teamlooks.js";
 
 export const SLOTS = ["R1", "R2", "R3", "B1", "B2", "B3"];
@@ -130,6 +131,7 @@ export function makeGeo(field) {
 
 // ---------------------------------------------------------------------------------------------- decode
 export function decode(m, geo) {
+  m = withStart(m, geo.field);                     // the robots start at their starting lines (start.js)
   const fps = m.fps, f0 = m.f0, N = m.frames;
   // robots are copied: decode never changes the object it is given (the same data can be mounted twice)
   const robots = {};
@@ -178,7 +180,7 @@ export function decode(m, geo) {
       view = new Uint8Array(n);
       for (const [a, b] of t.view) for (let f = a; f < b; f++) if (f - f0 >= 0 && f - f0 < n) view[f - f0] = 1;
     }
-    D.tracks[s] = { x, y, est, sp, n, name: decodeNames(t.ids, n, fps), view };
+    D.tracks[s] = { x, y, est, sp, n, name: decodeNames(t.ids, n, fps), view, start: t.start || 0, lead: !!t.lead };
   }
   // not seen (see markNotSeen): from est only, before the launches are classed (a launch from a robot not seen is
   // classed from its own measured launch point)
@@ -453,6 +455,7 @@ const GENERIC = {
   wide_clear: ["w", 17, 29, "l", "x", "c", 100, "o", "a4a7ac", "c0c3c8", "a4a7ac", "26272a", "7f8287", "8d9095", "", [17.5, 0, -17.5], [33, 43, 24], 54, 11.4, 0],
   wide_net: ["w", 17, 29, "t", "x", "s", 100, "o", "26272a", "7f8287", "26272a", "26272a", "7f8287", "4a4c51", "", [17.5, 0, -17.5], [33, 43, 24], 54, 11.4, 0],
   single: ["f", 0, 24, "l", "o", "c", 100, "o", "a4a7ac", "4a4c51", "8d9095", "26272a", "7f8287", "8d9095", "", [0], [100], 0, 5, 0],
+  double: ["f", 12, 25, "l", "o", "c", 100, "o", "a4a7ac", "4a4c51", "8d9095", "26272a", "7f8287", "8d9095", "", [12, -12], [60, 40], 40, 7.5, 0],
   turret: ["t", 0, 25, "l", "o", "c", 100, "o", "6d7076", "c0c3c8", "8d9095", "26272a", "7f8287", "4a4c51", "", [0], [100], 0, 7, 0],
   twin: ["2", 16, 25, "l", "o", "c", 100, "o", "6d7076", "c0c3c8", "8d9095", "26272a", "7f8287", "4a4c51", "", [16.3, -16.3], [100], 0, 8.8, 0],
   plain: ["b", 0, 27, "l", "o", "c", 100, "o", "6d7076", "7f8287", "8d9095", "26272a", "7f8287", "8d9095", "", [0], [100], 0, 6, 0],
@@ -462,8 +465,8 @@ const typeOf = new Map(Object.entries(TEAM_TYPES).flatMap(([type, teams]) => tea
 // else the team's usual one
 function genericOf(team, event) {
   const e = EVENT_TYPES[event] && EVENT_TYPES[event][+team];
+  if (!e && +team && TEAM_LOOKS[+team]) return null;
   if (e) return { type: e[0], back: !!e[1], colours: e.slice(2) };
-  if (+team && TEAM_LOOKS[+team]) return null;
   return { type: "plain", back: false, ...typeOf.get(+team), colours: TYPE_COLOURS[+team] || [] };
 }
 // which model a team's robot is drawn with: "described" (its own row) or the name of a generic type
@@ -691,6 +694,10 @@ export function computeHeadings(D, extra = []) {
     }
     T.hm = T.he ? measureHeading(T, head, f0, fps) : null;
     T.head = head;
+    if (T.lead) {                                    // on its way from the starting line (start.js): square to the field there
+      const e = Math.min(T.start, n - 1), q = Math.round(head[e] / (Math.PI / 2)) * (Math.PI / 2), far = (i) => Math.hypot(X[i] - X[0], Y[i] - Y[0]), all = far(e) || 1;
+      for (let i = 0; i < e; i++) { const z = clamp(far(i) / all, 0, 1); head[i] = q + (head[e] - q) * z * z * (3 - 2 * z); if (T.hm) T.hm[i] = 0; }
+    }
     T.tur = shooter.turret ? shooter.lanes.map((y) => turretTrack(D, T, y, al, mine, at)) : null;
     // not seen: heading and turrets stay as they were last seen
     for (let i = 0; i < n; i++) if (T.ns[i]) { const h = T.hold[i]; head[i] = head[h]; if (T.hm) T.hm[i] = 0; if (T.tur) for (const a of T.tur) a[i] = a[h]; }
@@ -1346,8 +1353,8 @@ export function joinParts(D) {
     for (const k of COUNT_KEYS) S.count[k].set(part.count[k], part.from);
     for (let f = part.from; f < part.to; f++) S.count.total[f] = COUNT_KEYS.reduce((a, k) => a + S.count[k][f], 0);
     for (const s of SLOTS) {
-      S.hop[s].set(part.hop[s], part.hopAt);
-      D.tracks[s].head.set(part.head[s], part.headAt);
+      if (part.hop[s].length) S.hop[s].set(part.hop[s], part.hopAt);
+      if (part.head[s].length) D.tracks[s].head.set(part.head[s], part.headAt);      // (empty: a shorter track has ended)
       if (part.first) { D.tracks[s].tur = part.first.tur[s]; D.tracks[s].hm = part.first.hm[s]; }
     }
     if (part.first) { S.contacts = part.first.contacts; S.hubFlash = part.first.hubFlash; }

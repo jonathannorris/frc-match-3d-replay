@@ -20,13 +20,14 @@ test("sample: 24 hidden stretches agree to 1 mm at every frame, including detour
   // Computed separately in Python on the sample at replay precision. Slot, first hidden track index, then
   // x,y pairs in mm (first absolute, the rest differences). Includes escapes, pushes and speed limiting.
   assert.equal(gaps.length, 24);
-  for (const [s, i, mm, deci] of gaps) {
-    const n = mm.length / 2, D = hide(s, i, n), P = markPaths(D)[s];
+  for (const [s, i0, mm, deci] of gaps) {
+    const n = mm.length / 2, D = hide(s, i0, n), P = markPaths(D)[s], i = i0 + match.f0 - D.f0;     // (the lead of start.js)
     let x = 0, y = 0;
     for (let k = 0; k < n; k++) {
       x += mm[2 * k]; y += mm[2 * k + 1];
       assert.equal(P.has[i + k], 1);
-      assert.ok(Math.abs(P.h[i + k] * 180 / Math.PI - deci[k] / 10) <= 0.1, s + " heading " + (i + k));
+      const off = P.h[i + k] * 180 / Math.PI - deci[k] / 10;      // (whole turns apart is the same)
+      assert.ok(Math.abs(off - 360 * Math.round(off / 360)) <= 0.1, s + " heading " + (i + k));
       assert.ok(Math.hypot(P.x[i + k] * 1000 - x, P.y[i + k] * 1000 - y) <= 1, `${s} frame ${i + k}`);
     }
     for (let k = i; k <= i + n; k++) {

@@ -8,7 +8,7 @@ match video, one file per event) and keeps only what the replay's kit of parts (
 shooter, the hopper's walls, the intake's kind and the main colours. No evidence, no notes, no pictures. A team
 described at several events gets its latest event's description (ORDER below).
 
-Every other team gets one of six generic types (their rows: GENERIC in js/sim.js), from two optional files here:
+Every other team gets one of seven generic types (their rows: GENERIC in js/sim.js), from optional files here:
 team_types_seen.json (read off pictures) and team_types_pipeline.json (from the match pipeline), both
     {"<team>": {"type": one of TYPES, "fires": "front|back|unknown", "frame": "#rrggbb"|null, "accent": "#rrggbb"|null,
                 "confidence": "high|medium|low", "by": "claude|owner|pipeline", ...}}
@@ -32,7 +32,19 @@ It decides turret or not for everybody but the owner's entries, because it rests
 picture on a few frames: "turns" makes the robot a turret (or keeps its two), "wide" and "fixed" take away a turret that
 was only read off pictures (the next reading that fits counts then), and "wide" gives a wide roller to a robot that
 nothing else tells the type of. Of the
-descriptions it changes one thing: a single fixed outlet that turns becomes a turret. Standard library only.
+descriptions it changes one thing: a single fixed outlet that turns becomes a turret (so does one with a plain turret in
+its own photos).
+
+Before both type files comes team_types_photos.json: what a model read off the teams' own robot photos (and pictures of
+them from match video), one picture at a time and without being told the team:
+    {"<team>": {"type": wide|double|single|turret|twin, "sure": high|medium|low, "hopper": clear|net|solid|open,
+                "from": "photo"|"video"|"photo+video"}}
+A picture shows how wide the mechanism is, the season's data whether it turns. So "turns" keeps a turret whatever the
+picture says, and the picture then only tells one from two; but a turret that is plainly seen ("high") counts against
+"wide" and "fixed" too: many teams with a turret park facing the hub the same way every time, and such a robot looks
+fixed in the data (21 of 23 such photos, looked at again, did show a turret). A medium turret counts only where the season
+says nothing. Low ones never count. Only the type is taken, not the robot's looks; the hopper decides between the two wide types.
+Standard library only.
 """
 from __future__ import annotations
 
@@ -53,7 +65,9 @@ SYN = MAIN / "experiments" / "synthetic"
 # season order, earliest first (district events, the provincials' fields and finals, Houston): a later file wins
 ORDER = ["2026onwel", "2026onnob", "2026onosh", "2026onbar", "2026ontor", "2026onham", "2026onwin", "2026onwat",
          "2026oncmp1", "", "2026oncmp", "2026dal", "2026cmptx"]
-TYPES = ["wide_clear", "wide_net", "single", "turret", "twin", "plain"]
+TYPES = ["wide_clear", "wide_net", "double", "single", "turret", "twin", "plain"]
+TURNING = ("turret", "twin")
+PHOTOS = "team_types_photos.json"
 TYPE_FILES = ["team_types_seen.json", "team_types_pipeline.json"]
 
 
@@ -131,13 +145,32 @@ def season(folder: Path = HERE) -> dict:
     return {str(t): k for k in ("turns", "wide", "fixed") for t in d.get(k, [])}
 
 
+def photos(folder: Path = HERE) -> dict:
+    f = folder / PHOTOS
+    return json.loads(f.read_text()) if f.exists() else {}
+
+
+def pictured(p: dict | None, says: str | None) -> str | None:
+    """The generic type that the photo reading gives, where it counts beside the season's word; else None."""
+    if not p or p.get("sure") not in ("high", "medium") or "type" not in p:
+        return None
+    k = p["type"]
+    if k in TURNING:
+        return k if p["sure"] == "high" or says in ("turns", None) else None
+    if says == "turns":
+        return None
+    if k == "single" and says == "wide" and p["sure"] != "high":
+        return None
+    return ("wide_net" if p.get("hopper") == "net" else "wide_clear") if k == "wide" else k
+
+
 def measured(order: list[dict], says: str | None) -> dict:
     """The first of the entries (best first) that fits the season's word on the team; if none does, the best one's colours
     on the type the season gives."""
     best = order[0] if order else {"type": "plain"}
     if best.get("by") == "owner" or says is None or elsewhere(best):
         return best
-    fits = ("turret", "twin") if says == "turns" else ("wide_clear", "wide_net", "single")
+    fits = TURNING if says == "turns" else ("wide_clear", "wide_net", "double", "single")
     for e in order:
         if e["type"] in fits and not elsewhere(e):
             return e
@@ -182,7 +215,7 @@ def type_files(folder: Path = HERE) -> list[dict]:
     return files
 
 
-def choose(team: str, ev: str, files: list[dict], described: bool, says: str | None = None) -> list | None:
+def choose(team: str, ev: str, files: list[dict], described: bool, says: str | None = None, photo: dict | None = None) -> list | None:
     """What team is drawn as at event ev ("": anywhere else): [type, over the back, frame, trim], or None for its description."""
     mine = [f.get(team, {}) for f in files]
     order = [m.get(k) for k in (ev, "") for m in mine if (m.get(k) or {}).get("by") == "owner"]
@@ -192,7 +225,14 @@ def choose(team: str, ev: str, files: list[dict], described: bool, says: str | N
         return 1 if e.get("by") != "pipeline" else 0 if e.get("confidence") == "high" or elsewhere(e) else 2
     found = [(rank(m[k]) == 2, k != ev, rank(m[k]), i) for i, m in enumerate(mine) for k in dict.fromkeys((ev, "")) if m.get(k)]
     order += [mine[i][ev if not far else ""] for _, far, _, i in sorted(found)]      # the pipeline's medium entries come last
-    e = measured(order, says)
+    e, seen = measured(order, says), pictured(photo, says)
+    here = any(m.get(ev) for m in mine) if ev else False     # an event's own reading: the photo may show the robot of another
+    if seen and e.get("by") != "owner" and not elsewhere(e) and not here:
+        if seen.startswith("wide") and e["type"].startswith("wide") and not photo.get("hopper"):
+            seen = e["type"]                                 # the photo does not show the walls: as read before
+        e = {**e, "type": seen, "fires": "unknown" if seen in TURNING or e["type"] in TURNING else e.get("fires")}
+    elif e["type"] == "wide_net" and (photo or {}).get("hopper") == "clear" and e.get("by") != "owner" and not here:
+        e = {**e, "type": "wide_clear"}
     sure = e.get("confidence") == "high"
     back = e.get("fires") == "back" and e["type"] not in ("turret", "twin") and (sure or e.get("by") != "pipeline")
     return [e["type"], back,
@@ -213,23 +253,29 @@ def main() -> None:
         f = SYN / (f"robot_profiles_{ev}.json" if ev else "robot_profiles.json")
         for team, p in json.loads(f.read_text()).items():
             looks[team], src[team] = row(p), ev or "2026oncmp2"
-    files, says = type_files(), season()
-    for team, r in looks.items():                # described with one fixed outlet, but the season shows that it turns
-        if says.get(team) == "turns" and r[0] == "f":
+    files, says, pics = type_files(), season(), photos()
+    for team, r in looks.items():                # described with one fixed outlet, but the season or a plain photo shows a turret
+        now = pics.get(team, {})
+        if r[0] == "f" and (says.get(team) == "turns" or (now.get("type"), now.get("sure")) == ("turret", "high")):
             r[0], r[-1] = "t", 0
+        was = {"w": "wide", "f": "single", "t": "turret", "2": "twin"}.get(r[0])
+        if now.get("sure") == "high" and was and now["type"] != was:
+            print(f"described team {team}: {was}, its photos say {now['type']} (left as described)")
     groups, colours, at_event = {k: [] for k in TYPES}, {}, {}
-    for team in sorted({t for f in files for t in f} | set(says), key=int):
-        base = choose(team, "", files, team in looks, says.get(team))
+    for team in sorted({t for f in files for t in f} | set(says) | set(pics), key=int):
+        pic = pics.get(team)
+        base = choose(team, "", files, team in looks, says.get(team), pic)
         if base:
             looks.pop(team, None)
-            if base[0] != "plain" or any(base[1:]):
+            if base[0] != "plain" or base[1]:
                 groups[base[0]].append(-int(team) if base[1] else int(team))
             if any(base[2:]):
                 colours[team] = base[2:]
         for ev in sorted({ev for f in files for ev in f.get(team, {})} - {""}):
-            here = choose(team, ev, files, base is None, says.get(team))
+            here = choose(team, ev, files, base is None, says.get(team), pic)
             if here and here != base:            # only where it differs from the team's default
-                at_event.setdefault(ev, {})[team] = [here[0], int(here[1]), *(here[2:] if any(here[2:]) else [])]
+                other = any(elsewhere(f.get(team, {}).get(ev) or {}) for f in files)      # another robot: not in this one's colours
+                at_event.setdefault(ev, {})[team] = [here[0], int(here[1]), *(here[2:] if other or any(here[2:]) else [])]
     out = ["// What each team's robot looks like, for the kit of parts in robots.js. Written by build_teamlooks.py from the project's",
            "// own robot descriptions (experiments/synthetic/robot_profiles*.json): do not edit by hand. Resemblance, not exact models.",
            "// team: [shooter: w wide roller, f single, t turret, 2 two turrets, n none seen; outlet spread and half width (cm);",

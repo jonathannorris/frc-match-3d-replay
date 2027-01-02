@@ -54,6 +54,11 @@ robots drive and turn. Without a known name at both ends or a clear way it waits
 only: the card still says “not seen”, and the fuel simulation stays the same. `gapPaths: false` in `mount()` or `#paths=0`
 on the stand-alone page turns it off.
 
+The tracks of many matches begin up to 1.5 s after the robots set off. The replay puts that time back in front: each robot
+starts at its alliance's starting line, as the rules ask, and drives to the place where it is first measured. A robot that
+is not seen at the start waits at the line. The card says “estimated” for those moments; nothing measured is changed, except
+that a robot standing a little off the line is moved onto it until it drives off.
+
 ## What is measured, and what is not
 
 | | |
